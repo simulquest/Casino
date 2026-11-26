@@ -1,0 +1,209 @@
+import {
+  BoothConfig,
+  HiddenChestConfig,
+  ObstacleBox,
+  WALKABLE_ZONES,
+  WalkableZone,
+} from './config';
+
+export interface Vec2XZ {
+  x: number;
+  z: number;
+}
+
+/**
+ * Legacy single-room clamp helper (kept for compatibility).
+ */
+export function clampToRoom(
+  pos: Vec2XZ,
+  radius: number,
+  roomWidth: number,
+  roomDepth: number,
+  wallMargin = 0.35,
+): Vec2XZ {
+  const maxX = roomWidth * 0.5 - radius - wallMargin;
+  const maxZ = roomDepth * 0.5 - radius - wallMargin;
+  return {
+    x: Math.max(-maxX, Math.min(maxX, pos.x)),
+    z: Math.max(-maxZ, Math.min(maxZ, pos.z)),
+  };
+}
+
+/**
+ * Constrains a circular actor to the union of all 10 salons and 9 grand corridors.
+ * Since STATIC_OBSTACLES already includes every solid wall AABB, this acts as a clean
+ * safety net clamping out-of-bounds positions onto the nearest walkable rectangle.
+ */
+export function constrainToWalkableZones(
+  pos: Vec2XZ,
+  _radius: number,
+  zones: WalkableZone[] = WALKABLE_ZONES,
+): Vec2XZ {
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (pos.x >= z.minX && pos.x <= z.maxX && pos.z >= z.minZ && pos.z <= z.maxZ) {
+      return pos;
+    }
+  }
+
+  let bestX = pos.x;
+  let bestZ = pos.z;
+  let bestDistSq = Infinity;
+
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    const cx = Math.max(z.minX, Math.min(z.maxX, pos.x));
+    const cz = Math.max(z.minZ, Math.min(z.maxZ, pos.z));
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = cx;
+      bestZ = cz;
+    }
+  }
+
+  return { x: bestX, z: bestZ };
+}
+
+/**
+ * Resolves circle-vs-AABB collisions and constrains actor inside multi-room floor zones.
+ */
+export function resolveCircleObstacles(
+  pos: Vec2XZ,
+  radius: number,
+  obstacles: ObstacleBox[],
+  _roomWidth?: number,
+  _roomDepth?: number,
+  zones: WalkableZone[] = WALKABLE_ZONES,
+): Vec2XZ {
+  let x = pos.x;
+  let z = pos.z;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const box = obstacles[i];
+      const minX = box.x - box.halfW;
+      const maxX = box.x + box.halfW;
+      const minZ = box.z - box.halfD;
+      const maxZ = box.z + box.halfD;
+
+      const closestX = Math.max(minX, Math.min(maxX, x));
+      const closestZ = Math.max(minZ, Math.min(maxZ, z));
+
+      const dx = x - closestX;
+      const dz = z - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < radius * radius) {
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const overlap = radius - dist;
+          x += (dx / dist) * overlap;
+          z += (dz / dist) * overlap;
+        } else {
+          const penLeft = Math.abs(x - minX);
+          const penRight = Math.abs(maxX - x);
+          const penTop = Math.abs(z - minZ);
+          const penBottom = Math.abs(maxZ - z);
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+
+          if (minPen === penLeft) x = minX - radius;
+          else if (minPen === penRight) x = maxX + radius;
+          else if (minPen === penTop) z = minZ - radius;
+          else z = maxZ + radius;
+        }
+      }
+    }
+
+    const constrained = constrainToWalkableZones({ x, z }, radius, zones);
+    x = constrained.x;
+    z = constrained.z;
+  }
+
+  return { x, z };
+}
+
+/**
+ * Returns the closest interactive booth within its interactRadius, or null.
+ */
+export function findNearestBooth(
+  pos: Vec2XZ,
+  booths: BoothConfig[],
+): { booth: BoothConfig; distance: number } | null {
+  let bestBooth: BoothConfig | null = null;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < booths.length; i++) {
+    const booth = booths[i];
+    const dx = pos.x - booth.x;
+    const dz = pos.z - booth.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist <= booth.interactRadius && dist < bestDist) {
+      bestDist = dist;
+      bestBooth = booth;
+    }
+  }
+
+  return bestBooth ? { booth: bestBooth, distance: bestDist } : null;
+}
+
+/**
+ * Returns the closest unopened hidden treasure chest within its interactRadius, or null.
+ */
+export function findNearestHiddenChest(
+  pos: Vec2XZ,
+  chests: HiddenChestConfig[],
+  openedIds: Set<string>,
+): { chest: HiddenChestConfig; distance: number } | null {
+  let bestChest: HiddenChestConfig | null = null;
+  let bestDist = Infinity;
+
+  for (let i = 0; i < chests.length; i++) {
+    const chest = chests[i];
+    if (openedIds.has(chest.id)) continue;
+    const dx = pos.x - chest.x;
+    const dz = pos.z - chest.z;
+    const dist = Math.sqrt(dx * dx + dz * dz);
+    if (dist <= chest.interactRadius && dist < bestDist) {
+      bestDist = dist;
+      bestChest = chest;
+    }
+  }
+
+  return bestChest ? { chest: bestChest, distance: bestDist } : null;
+}
+
+/**
+ * Human-readable salon or corridor label for current XZ coordinates across all 10 salons & 9 corridors.
+ */
+export function getRoomLabelAt(pos: Vec2XZ): string {
+  // Check exact salons first (non-overlapping), then corridors
+  if (pos.x >= -12 && pos.x <= 12 && pos.z >= -11 && pos.z <= 11) return 'Salon Central';
+
+  if (pos.x >= -42 && pos.x <= -22 && pos.z >= -35 && pos.z <= -21) return 'Salon Saphir · Nord-Ouest';
+  if (pos.x >= -42 && pos.x <= -22 && pos.z >= 21 && pos.z <= 35) return 'Salon Rubis · Sud-Ouest';
+  if (pos.x >= -40 && pos.x <= -24 && pos.z >= -11 && pos.z <= 11) return 'Salon Royal · Ouest';
+
+  if (pos.x >= 22 && pos.x <= 42 && pos.z >= -35 && pos.z <= -21) return 'Salon Topaze · Nord-Est';
+  if (pos.x >= 22 && pos.x <= 42 && pos.z >= 21 && pos.z <= 35) return 'Salon Améthyste · Sud-Est';
+  if (pos.x >= 24 && pos.x <= 40 && pos.z >= -11 && pos.z <= 11) return 'Salon Diamant · Est';
+
+  if (pos.z <= -47) return "Salon d'Or · Sanctuaire";
+  if (pos.z >= -37 && pos.z <= -23 && pos.x >= -14 && pos.x <= 14) return 'Salon Impérial · Nord';
+  if (pos.z >= 23 && pos.z <= 37 && pos.x >= -14 && pos.x <= 14) return 'Salon Émeraude · Sud';
+
+  // Corridors
+  if (pos.x < -12 && pos.z >= -4.2 && pos.z <= 4.2) return 'Couloir Ouest';
+  if (pos.x > 12 && pos.z >= -4.2 && pos.z <= 4.2) return 'Couloir Est';
+  if (pos.x < -20 && pos.z < -11) return 'Couloir Nord-Ouest';
+  if (pos.x < -20 && pos.z > 11) return 'Couloir Sud-Ouest';
+  if (pos.x > 20 && pos.z < -11) return 'Couloir Nord-Est';
+  if (pos.x > 20 && pos.z > 11) return 'Couloir Sud-Est';
+  if (pos.z < -37) return 'Couloir du Trésor';
+  if (pos.z < -11) return 'Couloir Nord';
+  if (pos.z > 11) return 'Couloir Sud';
+
+  return 'Salon Central';
+}

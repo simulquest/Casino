@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #120408;
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes candy-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translateY(-10px) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(140px) rotate(540deg) scale(0.7);
+    opacity: 0;
+  }
+}
+
+.animate-candy-float {
+  animation: candy-float 2.2s ease-in-out infinite;
+}
+
+.animate-confetti {
+  animation: confetti-fall 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

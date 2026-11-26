@@ -1,0 +1,6 @@
+{
+  "name": "Candy Casino",
+  "description": "Jeu vidéo 3D WebGL dans une salle de casino luxueuse où l'on mise des bonbons sur des bornes de mini-jeux.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

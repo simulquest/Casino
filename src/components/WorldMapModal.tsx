@@ -1,0 +1,176 @@
+import React, { useMemo } from 'react';
+import { Compass, Lock, Navigation, X } from 'lucide-react';
+import { BOOTHS, WALKABLE_ZONES } from '../game/config';
+import { MinimapSnapshot, getMinimapRects, worldToMinimap } from '../game/minimap';
+
+interface WorldMapModalProps {
+  snapshot: MinimapSnapshot;
+  visitedRooms: string[];
+  currentRoom: string;
+  onTeleport: (zoneId: string) => void;
+  onClose: () => void;
+}
+
+const MAP_W = 280;
+const MAP_H = 310;
+const MAP_PAD = 14;
+
+export const WorldMapModal: React.FC<WorldMapModalProps> = ({
+  snapshot,
+  visitedRooms,
+  currentRoom,
+  onTeleport,
+  onClose,
+}) => {
+  const rects = useMemo(() => getMinimapRects(MAP_W, MAP_H, MAP_PAD), []);
+  const salons = useMemo(() => WALKABLE_ZONES.filter((z) => !z.id.startsWith('corridor')), []);
+  const boothPoints = useMemo(
+    () =>
+      BOOTHS.map((b) => ({
+        id: b.id,
+        name: b.name,
+        color: b.accentCss,
+        pt: worldToMinimap(b.x, b.z, MAP_W, MAP_H, MAP_PAD),
+      })),
+    [],
+  );
+
+  const playerPt = worldToMinimap(snapshot.playerX, snapshot.playerZ, MAP_W, MAP_H, MAP_PAD);
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-5 bg-black/70"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="worldmap-title"
+        data-testid="worldmap-modal"
+        className="w-full max-w-3xl max-h-[88dvh] overflow-y-auto rounded-2xl p-5 sm:p-6"
+        style={{
+          background: 'rgba(24, 6, 12, 0.98)',
+          border: '2px solid rgba(245, 196, 81, 0.72)',
+          boxShadow: '0 24px 70px rgba(0, 0, 0, 0.85)',
+        }}
+      >
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <span className="block text-[11px] uppercase tracking-[0.18em] text-amber-300/80 font-bold">
+              Navigation & Téléporteur VIP
+            </span>
+            <h2 id="worldmap-title" className="font-display text-2xl font-extrabold text-amber-300 flex items-center gap-2">
+              <Compass className="w-6 h-6" />
+              Grand Plan des 10 Salons
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Fermer le grand plan"
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl flex items-center justify-center bg-[#3a0a18] hover:bg-[#521023] text-amber-200 border border-amber-400/35 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] gap-5 items-start">
+          {/* Interactive Map SVG */}
+          <div className="mx-auto p-2.5 rounded-xl bg-[#140409] border border-amber-400/35">
+            <svg width={MAP_W} height={MAP_H} viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="block">
+              {rects.map((r) => {
+                const zone = WALKABLE_ZONES.find((z) => z.id === r.id);
+                const discovered = zone ? visitedRooms.includes(zone.label) || r.isCorridor : false;
+                return (
+                  <rect
+                    key={r.id}
+                    x={r.x}
+                    y={r.y}
+                    width={r.w}
+                    height={r.h}
+                    rx={r.isCorridor ? 2 : 4}
+                    fill={r.isCorridor ? '#521124' : discovered ? '#4b0d20' : '#24060f'}
+                    stroke="#f5c451"
+                    strokeOpacity={discovered ? 0.72 : 0.25}
+                    strokeWidth={1.2}
+                  />
+                );
+              })}
+
+              {boothPoints.map((b) => (
+                <circle
+                  key={b.id}
+                  cx={b.pt.x}
+                  cy={b.pt.y}
+                  r={3.5}
+                  fill={b.color}
+                  stroke="#140409"
+                  strokeWidth={0.9}
+                />
+              ))}
+
+              <circle cx={playerPt.x} cy={playerPt.y} r={7} fill="rgba(253, 224, 71, 0.28)" />
+              <circle cx={playerPt.x} cy={playerPt.y} r={4} fill="#fde047" stroke="#24060d" strokeWidth={1} />
+            </svg>
+            <p className="mt-2 text-[11px] text-center text-rose-200/75">
+              Position actuelle : <strong className="text-amber-300">{currentRoom}</strong>
+            </p>
+          </div>
+
+          {/* 10 Salons Fast Travel List */}
+          <div className="space-y-2">
+            <p className="text-xs text-rose-100/80 mb-2">
+              Téléportez-vous instantanément vers n’importe quel salon déjà exploré ({salons.filter((s) => visitedRooms.includes(s.label)).length}/10 découverts).
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {salons.map((salon) => {
+                const discovered = visitedRooms.includes(salon.label);
+                const isHere = currentRoom === salon.label;
+                const roomBooths = BOOTHS.filter((b) => b.roomLabel === salon.label).length;
+
+                return (
+                  <div
+                    key={salon.id}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                      isHere
+                        ? 'bg-[#460d1f] border-amber-300'
+                        : 'bg-[#2f0814] border-amber-400/25'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-amber-100 truncate">{salon.label}</div>
+                      <div className="text-[11px] text-rose-200/70 tabular-nums">
+                        {roomBooths} jeu{roomBooths > 1 ? 'x' : ''}
+                      </div>
+                    </div>
+
+                    {isHere ? (
+                      <span className="text-[11px] font-bold text-amber-300 shrink-0">Ici</span>
+                    ) : discovered ? (
+                      <button
+                        type="button"
+                        data-testid={`teleport-${salon.id}`}
+                        onClick={() => onTeleport(salon.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-amber-400 text-[#24060d] hover:bg-amber-300 cursor-pointer shrink-0"
+                      >
+                        <Navigation className="w-3 h-3" />
+                        Y aller
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-200/45 shrink-0">
+                        <Lock className="w-3 h-3" />
+                        Inconnu
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
