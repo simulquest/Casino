@@ -12,7 +12,31 @@ export interface MinimapSnapshot {
   playerZ: number;
   playerYaw: number;
   npcs: Array<{ x: number; z: number }>;
+  cityCars?: Array<{ x: number; z: number }>;
+  playerCarPos?: { x: number; z: number } | null;
   nearestBoothId: string | null;
+}
+
+export const CITY_MAP_MIN_X = -75;
+export const CITY_MAP_MAX_X = 75;
+export const CITY_MAP_MIN_Z = 28;
+export const CITY_MAP_MAX_Z = 125;
+
+export function cityWorldToMinimap(
+  worldX: number,
+  worldZ: number,
+  mapWidth: number,
+  mapHeight: number,
+  padding = 8,
+): MinimapPoint {
+  const usableW = mapWidth - padding * 2;
+  const usableH = mapHeight - padding * 2;
+  const nx = (worldX - CITY_MAP_MIN_X) / (CITY_MAP_MAX_X - CITY_MAP_MIN_X);
+  const nz = (worldZ - CITY_MAP_MIN_Z) / (CITY_MAP_MAX_Z - CITY_MAP_MIN_Z);
+  return {
+    x: padding + Math.max(0, Math.min(1, nx)) * usableW,
+    y: padding + Math.max(0, Math.min(1, nz)) * usableH,
+  };
 }
 
 export interface MinimapPoint {

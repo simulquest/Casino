@@ -1,10 +1,20 @@
 import {
+  CITY_STATIC_OBSTACLES,
+  CITY_WALKABLE_ZONES,
+  GARAGE_BOUNDS,
+  GARAGE_INTERACT_SPOT,
+} from './cityLayout';
+import {
   BoothConfig,
   HiddenChestConfig,
   ObstacleBox,
+  STATIC_OBSTACLES,
   WALKABLE_ZONES,
   WalkableZone,
 } from './config';
+
+export const ALL_WALKABLE_ZONES: WalkableZone[] = [...WALKABLE_ZONES, ...CITY_WALKABLE_ZONES];
+export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [...STATIC_OBSTACLES, ...CITY_STATIC_OBSTACLES];
 
 export interface Vec2XZ {
   x: number;
@@ -175,10 +185,42 @@ export function findNearestHiddenChest(
   return bestChest ? { chest: bestChest, distance: bestDist } : null;
 }
 
+export function isNearGarage(pos: Vec2XZ): boolean {
+  return (
+    Math.hypot(pos.x - GARAGE_INTERACT_SPOT.x, pos.z - GARAGE_INTERACT_SPOT.z) <=
+    GARAGE_INTERACT_SPOT.radius
+  );
+}
+
 /**
- * Human-readable salon or corridor label for current XZ coordinates across all 10 salons & 9 corridors.
+ * Human-readable salon, corridor, or city district label for current XZ coordinates.
  */
 export function getRoomLabelAt(pos: Vec2XZ): string {
+  // Exterior Candy City districts (z > 37)
+  if (pos.z > 37) {
+    if (
+      pos.x >= GARAGE_BOUNDS.minX &&
+      pos.x <= GARAGE_BOUNDS.maxX &&
+      pos.z >= GARAGE_BOUNDS.minZ &&
+      pos.z <= GARAGE_BOUNDS.maxZ
+    ) {
+      return 'Garage Candy Motors';
+    }
+    if (pos.z <= 38.2 && Math.abs(pos.x) <= 4.5) return 'Porte du Casino';
+    if (pos.z < 50.8 && Math.abs(pos.x) < 26) return 'Parvis du Candy Casino';
+    if (pos.z < 50.8) return 'Esplanade Nord';
+    if (pos.z >= 50.8 && pos.z <= 61.2) return 'Boulevard du Casino';
+    if (pos.z >= 94.8 && pos.z <= 105.2) return 'Avenue des Confiseries';
+    if (pos.z > 105.2 && Math.abs(pos.x) <= 14) return "Place de l'Horloge";
+    if (pos.z > 105.2) return 'Quartier Sud · Candy City';
+    if (Math.abs(pos.x) <= 16.5 && pos.z >= 62 && pos.z <= 94) return 'Place de la Fontaine';
+    if (pos.x < -16.5 && pos.x > -31 && pos.z >= 62 && pos.z <= 94) return 'Pâtisserie Royale';
+    if (pos.x > 16.5 && pos.x < 31 && pos.z >= 62 && pos.z <= 94) return 'Cinéma Palace';
+    if (pos.x <= -31) return 'Quartier Ouest · Hôtel';
+    if (pos.x >= 31) return 'Quartier Est · Banque';
+    return 'Candy City';
+  }
+
   // Check exact salons first (non-overlapping), then corridors
   if (pos.x >= -12 && pos.x <= 12 && pos.z >= -11 && pos.z <= 11) return 'Salon Central';
 

@@ -485,8 +485,9 @@ export const STATIC_OBSTACLES: ObstacleBox[] = [
   // Salon Impérial · Nord VIP Candy Bar (left/right side of north passage)
   { id: 'vip-bar-north-w', x: -8.6, z: -35.6, halfW: 2.2, halfD: 0.75 },
   { id: 'vip-bar-north-e', x: 8.6, z: -35.6, halfW: 2.2, halfD: 0.75 },
-  // Salon Émeraude · Sud Bar
-  { id: 'south-emerald-bar', x: 0, z: 35.4, halfW: 2.5, halfD: 0.8 },
+  // Salon Émeraude · Sud Dual Bars (flanking the Candy City exit)
+  { id: 'south-emerald-bar-w', x: -8.2, z: 35.4, halfW: 2.0, halfD: 0.75 },
+  { id: 'south-emerald-bar-e', x: 8.2, z: 35.4, halfW: 2.0, halfD: 0.75 },
   // Salon Royal · Ouest Sofa
   { id: 'west-lounge-table', x: -35.8, z: 0, halfW: 0.85, halfD: 1.5 },
   // Salon Diamant · Est Candy Fountain
@@ -564,8 +565,9 @@ export const STATIC_OBSTACLES: ObstacleBox[] = [
   { id: 'wall-fn-bl', x: -8.2, z: -47, halfW: 4.2, halfD: 0.35 },
   { id: 'wall-fn-br', x: 8.2, z: -47, halfW: 4.2, halfD: 0.35 },
 
-  // South Emerald Salon (x in [-14, 14], z in [23, 37]; north door x in [-4, 4])
-  { id: 'wall-ss-bot', x: 0, z: 37, halfW: 14.4, halfD: 0.35 },
+  // South Emerald Salon (x in [-14, 14], z in [23, 37]; N/S doors x in [-4, 4] leading to Candy City)
+  { id: 'wall-ss-bot-l', x: -9.2, z: 37, halfW: 5.2, halfD: 0.35 },
+  { id: 'wall-ss-bot-r', x: 9.2, z: 37, halfW: 5.2, halfD: 0.35 },
   { id: 'wall-ss-l', x: -14, z: 30, halfW: 0.35, halfD: 7.4 },
   { id: 'wall-ss-r', x: 14, z: 30, halfW: 0.35, halfD: 7.4 },
   { id: 'wall-ss-tl', x: -9.2, z: 23, halfW: 5.2, halfD: 0.35 },

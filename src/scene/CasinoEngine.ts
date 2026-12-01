@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { soundEngine } from '../audio/soundEngine';
 import {
+  ALL_STATIC_OBSTACLES,
+  ALL_WALKABLE_ZONES,
   findNearestBooth,
   findNearestHiddenChest,
   getRoomLabelAt,
+  isNearGarage,
   resolveCircleObstacles,
 } from '../game/collision';
 import {
@@ -16,7 +19,6 @@ import {
   MiniGameId,
   PLAYER_RADIUS,
   PLAYER_SPAWN,
-  STATIC_OBSTACLES,
   WALKABLE_ZONES,
   WALL_HEIGHT,
   WORLD_MAX_X,
@@ -24,6 +26,8 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from '../game/config';
+import { CITY_MAIN_ZONE, CITY_ROADS, GARAGE_BOUNDS } from '../game/cityLayout';
+import { GarageCarConfig } from '../game/garage';
 import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { WorldPickupConfig, findNearestNpc } from '../game/pickups';
@@ -31,6 +35,8 @@ import { AmbientParticleSystem } from './ambientParticles';
 import { buildCasinoBooths, updateBoothAnimations } from './booths';
 import { buildCandyPickupSystem } from './candyPickups';
 import { buildCasinoRoom } from './casinoRoom';
+import { CarModelHandle, buildCityActors, buildStandaloneCarMesh } from './cityActors';
+import { buildCityWorld } from './cityWorld';
 import { CandyConfettiPool } from './confettiPool';
 import { buildHiddenChestSystem } from './hiddenChests';
 import { buildNpcSystem } from './npcSystem';
@@ -48,6 +54,13 @@ export interface MovementHudState {
   isSprinting: boolean;
 }
 
+export interface DrivingHudState {
+  isDriving: boolean;
+  nearParkedCar: boolean;
+  activeCarName: string | null;
+  speedKmh: number;
+}
+
 export interface EngineCallbacks {
   initialOpenedChests?: string[];
   onNearestBoothChange: (booth: BoothConfig | null) => void;
@@ -56,6 +69,9 @@ export interface EngineCallbacks {
   onOpenChestRequest?: (chest: HiddenChestConfig) => void;
   onNearestNpcChange?: (npc: NpcAgentState | null) => void;
   onTalkNpcRequest?: (npc: NpcAgentState) => void;
+  onNearGarageChange?: (near: boolean) => void;
+  onOpenGarageRequest?: () => void;
+  onDrivingStateChange?: (state: DrivingHudState) => void;
   onPickupCollected?: (pickup: WorldPickupConfig) => void;
   onMovementHudUpdate?: (state: MovementHudState) => void;
   onRoomChange?: (roomLabel: string) => void;
@@ -66,6 +82,36 @@ const _moveDir = new THREE.Vector3();
 const _camDesired = new THREE.Vector3();
 const _camTargetDesired = new THREE.Vector3();
 const _camLookCurrent = new THREE.Vector3();
+const _indoorSkyColor = new THREE.Color(0x16050b);
+const _outdoorSkyColor = new THREE.Color(0x1e294a);
+const _indoorHemiSky = new THREE.Color(0xdbeafe);
+const _outdoorHemiSky = new THREE.Color(0xe0f2fe);
+const _indoorHemiGround = new THREE.Color(0x3b0a18);
+const _outdoorHemiGround = new THREE.Color(0x283630);
+
+function getGroundYAt(x: number, z: number): number {
+  if (z <= 37.05) return 0;
+  if (
+    x >= GARAGE_BOUNDS.minX &&
+    x <= GARAGE_BOUNDS.maxX &&
+    z >= GARAGE_BOUNDS.minZ &&
+    z <= GARAGE_BOUNDS.maxZ
+  ) {
+    return 0.112;
+  }
+  if (x >= GARAGE_BOUNDS.doorMinX - 0.3 && x <= GARAGE_BOUNDS.doorMaxX + 0.3 && z > GARAGE_BOUNDS.maxZ && z <= 51.0) {
+    return 0.085;
+  }
+  for (let i = 0; i < CITY_ROADS.length; i++) {
+    const r = CITY_ROADS[i];
+    if (Math.abs(x - r.x) <= r.width * 0.5 && Math.abs(z - r.z) <= r.depth * 0.5) {
+      return 0.02;
+    }
+  }
+  if (z < 50.8 && Math.abs(x) < 14) return 0.092;
+  if (Math.abs(x) <= 12.5 && z >= 65.5 && z <= 90.5) return 0.095;
+  return 0.08;
+}
 
 function isSoftwareRendererContext(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
@@ -103,6 +149,8 @@ export class CasinoEngine {
   private readonly envRT: THREE.WebGLRenderTarget | null;
   private readonly textures: ReturnType<typeof createCasinoTextures>;
   private readonly room: ReturnType<typeof buildCasinoRoom>;
+  private readonly cityWorld: ReturnType<typeof buildCityWorld>;
+  private readonly cityActors: ReturnType<typeof buildCityActors>;
   private readonly boothsResult: ReturnType<typeof buildCasinoBooths>;
   private readonly hiddenChests: ReturnType<typeof buildHiddenChestSystem>;
   private readonly candyPickups: ReturnType<typeof buildCandyPickupSystem>;
@@ -110,6 +158,9 @@ export class CasinoEngine {
   private readonly player: ReturnType<typeof buildPlayerModel>;
   private readonly confetti: CandyConfettiPool;
   private readonly particles: AmbientParticleSystem;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly sceneFog: THREE.FogExp2;
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNDC = new THREE.Vector2();
 
@@ -148,8 +199,21 @@ export class CasinoEngine {
   private lastNearestChestDist = Infinity;
   private lastNearestNpcId: string | null = null;
   private lastNearestNpcDist = Infinity;
+  private lastNearGarage = false;
   private talkingNpcId: string | null = null;
+  private playerCar: {
+    config: GarageCarConfig;
+    handle: CarModelHandle;
+    x: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    wheelPhase: number;
+  } | null = null;
+  private isDrivingCar = false;
+  private lastDrivingSig = '';
   private lastRoomLabel = '';
+  private wasOutdoors = false;
   private minimapTimer = 0;
   private hudSyncTimer = 0;
   private lastTimestamp = 0;
@@ -183,10 +247,11 @@ export class CasinoEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x16050b);
-    this.scene.fog = new THREE.FogExp2(0x16050b, 0.011);
+    this.sceneFog = new THREE.FogExp2(0x16050b, 0.011);
+    this.scene.fog = this.sceneFog;
 
     this.baseFov = aspect < 0.85 ? 58 : 48;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.2, 135);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.2, 260);
 
     let envRT: THREE.WebGLRenderTarget | null = null;
     try {
@@ -199,23 +264,24 @@ export class CasinoEngine {
     }
     this.envRT = envRT;
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x3b0a18, this.isSoftwareGl ? 1.2 : 1.0);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3b0a18, this.isSoftwareGl ? 1.2 : 1.0);
+    this.scene.add(this.hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffe0a3, 1.5);
-    keyLight.position.set(10, 14, 8);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 45;
-    const d = 22;
-    keyLight.shadow.camera.left = -d;
-    keyLight.shadow.camera.right = d;
-    keyLight.shadow.camera.top = d;
-    keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
-    this.scene.add(keyLight);
+    this.keyLight = new THREE.DirectionalLight(0xffe0a3, 1.5);
+    this.keyLight.position.set(12, 20, 10);
+    this.keyLight.castShadow = !this.isSoftwareGl;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.camera.near = 1;
+    this.keyLight.shadow.camera.far = 75;
+    const d = 26;
+    this.keyLight.shadow.camera.left = -d;
+    this.keyLight.shadow.camera.right = d;
+    this.keyLight.shadow.camera.top = d;
+    this.keyLight.shadow.camera.bottom = -d;
+    this.keyLight.shadow.bias = -0.0005;
+    this.keyLight.shadow.normalBias = 0.02;
+    this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
     const chandelierSpots = [
       { x: 0, z: 0 },
@@ -236,6 +302,12 @@ export class CasinoEngine {
     this.room = buildCasinoRoom(this.textures);
     this.scene.add(this.room.group);
 
+    this.cityWorld = buildCityWorld();
+    this.scene.add(this.cityWorld.group);
+
+    this.cityActors = buildCityActors();
+    this.scene.add(this.cityActors.group);
+
     this.boothsResult = buildCasinoBooths();
     this.scene.add(this.boothsResult.group);
 
@@ -249,7 +321,7 @@ export class CasinoEngine {
     this.scene.add(this.npcs.group);
 
     this.player = buildPlayerModel();
-    this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
+    this.player.root.position.set(this.playerPos.x, getGroundYAt(this.playerPos.x, this.playerPos.z), this.playerPos.z);
     this.player.root.rotation.y = this.playerYaw;
     this.scene.add(this.player.root);
 
@@ -320,7 +392,7 @@ export class CasinoEngine {
   }
 
   public triggerDash(): void {
-    if (this.screenState !== 'playing' || this.movementBlocked) return;
+    if (this.screenState !== 'playing' || this.movementBlocked || this.isDrivingCar) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) return;
 
     const kb = this.getKeyboardMoveAxis();
@@ -345,30 +417,176 @@ export class CasinoEngine {
     this.confetti.burst(this.playerPos.x, 0.9, this.playerPos.z, 12);
   }
 
+  public spawnAndBoardCar(car: GarageCarConfig): void {
+    if (this.playerCar) {
+      this.scene.remove(this.playerCar.handle.root);
+      this.playerCar.handle.dispose();
+      this.playerCar = null;
+    }
+    const handle = buildStandaloneCarMesh(car.style, car.colorHex);
+    const sx = GARAGE_BOUNDS.spawnX;
+    const sz = GARAGE_BOUNDS.spawnZ;
+    const startYaw = -Math.PI / 2; // Facing West along Boulevard du Casino toward Candy Casino & Fountain
+    handle.root.position.set(sx, getGroundYAt(sx, sz), sz);
+    handle.root.rotation.y = startYaw;
+    this.scene.add(handle.root);
+
+    this.playerCar = {
+      config: car,
+      handle,
+      x: sx,
+      z: sz,
+      yaw: startYaw,
+      speed: 0,
+      wheelPhase: 0,
+    };
+    this.isDrivingCar = true;
+    this.player.root.visible = false;
+    this.playerPos.x = sx;
+    this.playerPos.z = sz;
+    this.playerYaw = startYaw;
+    this.cameraYaw = Math.PI / 2; // Chase camera behind the car looking West
+    this.cameraPitch = 0.34;
+    this.cameraDistance = 13.5;
+
+    if (this.lastNearGarage) {
+      this.lastNearGarage = false;
+      this.callbacks.onNearGarageChange?.(false);
+    }
+    this.confetti.burst(sx, 1.3, sz, 24);
+    soundEngine.playTeleport();
+    this.syncDrivingHud(true);
+    this.emitMinimapSnapshot();
+  }
+
+  public toggleBoardOrExitCar(): void {
+    if (this.screenState !== 'playing' || this.movementBlocked) return;
+    if (!this.playerCar) return;
+
+    if (this.isDrivingCar) {
+      this.isDrivingCar = false;
+      this.playerCar.speed = 0;
+      const sideX = this.playerCar.x - Math.cos(this.playerCar.yaw) * 2.15;
+      const sideZ = this.playerCar.z + Math.sin(this.playerCar.yaw) * 2.15;
+      const safe = resolveCircleObstacles(
+        { x: sideX, z: sideZ },
+        PLAYER_RADIUS,
+        ALL_STATIC_OBSTACLES,
+        undefined,
+        undefined,
+        ALL_WALKABLE_ZONES,
+      );
+      this.playerPos.x = safe.x;
+      this.playerPos.z = safe.z;
+      this.player.root.position.set(safe.x, getGroundYAt(safe.x, safe.z), safe.z);
+      this.player.root.visible = true;
+      soundEngine.playClick();
+      this.syncDrivingHud(true);
+    } else {
+      const dist = Math.hypot(this.playerPos.x - this.playerCar.x, this.playerPos.z - this.playerCar.z);
+      if (dist <= 4.3) {
+        this.isDrivingCar = true;
+        this.player.root.visible = false;
+        this.playerPos.x = this.playerCar.x;
+        this.playerPos.z = this.playerCar.z;
+        this.playerYaw = this.playerCar.yaw;
+        soundEngine.playClick();
+        this.syncDrivingHud(true);
+      }
+    }
+  }
+
+  private syncDrivingHud(force = false): void {
+    const nearParkedCar = Boolean(
+      this.playerCar &&
+        !this.isDrivingCar &&
+        Math.hypot(this.playerPos.x - this.playerCar.x, this.playerPos.z - this.playerCar.z) <= 4.3,
+    );
+    const speedKmh = this.isDrivingCar && this.playerCar ? Math.round(Math.abs(this.playerCar.speed) * 4.5) : 0;
+    const activeCarName = this.playerCar ? this.playerCar.config.name : null;
+    const sig = `${this.isDrivingCar ? 1 : 0}|${nearParkedCar ? 1 : 0}|${activeCarName ?? ''}|${speedKmh}`;
+    if (force || sig !== this.lastDrivingSig) {
+      this.lastDrivingSig = sig;
+      this.callbacks.onDrivingStateChange?.({
+        isDriving: this.isDrivingCar,
+        nearParkedCar,
+        activeCarName,
+        speedKmh,
+      });
+    }
+  }
+
   public teleportToZone(zoneId: string): boolean {
-    const zone = WALKABLE_ZONES.find((z) => z.id === zoneId && !z.id.startsWith('corridor'));
-    if (!zone) return false;
-    let tx = (zone.minX + zone.maxX) * 0.5;
-    let tz = (zone.minZ + zone.maxZ) * 0.5;
-    if (zone.id === 'central') {
-      tx = PLAYER_SPAWN.x;
-      tz = PLAYER_SPAWN.z;
-    } else if (zone.id === 'east') {
-      tx = 32.0;
-      tz = 0;
-    } else if (zone.id === 'west') {
-      tx = -32.0;
-      tz = 0;
-    } else if (zone.id === 'far-north') {
+    if (this.isDrivingCar) {
+      this.toggleBoardOrExitCar();
+    }
+    let tx = 0;
+    let tz = 0;
+    if (zoneId === 'city-plaza') {
       tx = 0;
-      tz = -50.2;
+      tz = 48.0;
+      this.playerYaw = 0; // Face south toward Boulevard & Clock Tower
+      this.cameraYaw = Math.PI; // Camera behind player looking south
+    } else if (zoneId === 'garage') {
+      tx = GARAGE_BOUNDS.spawnX;
+      tz = 50.0;
+      this.playerYaw = Math.PI; // Face north right inside the open Garage bay!
+      this.cameraYaw = 0;
+    } else {
+      const zone = WALKABLE_ZONES.find((z) => z.id === zoneId && !z.id.startsWith('corridor'));
+      if (!zone) return false;
+      tx = (zone.minX + zone.maxX) * 0.5;
+      tz = (zone.minZ + zone.maxZ) * 0.5;
+      if (zone.id === 'central') {
+        tx = PLAYER_SPAWN.x;
+        tz = PLAYER_SPAWN.z;
+      } else if (zone.id === 'east') {
+        tx = 32.0;
+        tz = 0;
+      } else if (zone.id === 'west') {
+        tx = -32.0;
+        tz = 0;
+      } else if (zone.id === 'far-north') {
+        tx = 0;
+        tz = -50.2;
+      }
     }
 
-    const safe = resolveCircleObstacles({ x: tx, z: tz }, PLAYER_RADIUS, STATIC_OBSTACLES);
+    const safe = resolveCircleObstacles(
+      { x: tx, z: tz },
+      PLAYER_RADIUS,
+      ALL_STATIC_OBSTACLES,
+      undefined,
+      undefined,
+      ALL_WALKABLE_ZONES,
+    );
     this.playerPos.x = safe.x;
     this.playerPos.z = safe.z;
-    this.player.root.position.set(safe.x, 0, safe.z);
-    this.confetti.burst(safe.x, 1.4, safe.z, 26);
+    const gy = getGroundYAt(safe.x, safe.z);
+    this.player.root.position.set(safe.x, gy, safe.z);
+    this.player.root.rotation.y = this.playerYaw;
+
+    const outdoors = safe.z > 37.0;
+    this.wasOutdoors = outdoors;
+    if (outdoors) {
+      this.cameraPitch = 0.34;
+      this.cameraDistance = 14.2;
+    } else {
+      this.cameraPitch = 0.78;
+      this.cameraDistance = 10.6;
+    }
+    const hd = Math.cos(this.cameraPitch) * this.cameraDistance;
+    const vd = Math.sin(this.cameraPitch) * this.cameraDistance;
+    const snapCam = this.clampCameraToPalace(
+      safe.x + Math.sin(this.cameraYaw) * hd,
+      outdoors ? 1.3 + vd * 1.1 : Math.min(WALL_HEIGHT - 0.65, 1.1 + vd),
+      safe.z + Math.cos(this.cameraYaw) * hd,
+    );
+    this.camera.position.set(snapCam.x, snapCam.y, snapCam.z);
+    _camLookCurrent.set(safe.x, outdoors ? 2.0 : 1.05, safe.z);
+    this.camera.lookAt(_camLookCurrent);
+
+    this.confetti.burst(safe.x, gy + 1.4, safe.z, 26);
     soundEngine.playTeleport();
 
     const roomLabel = getRoomLabelAt(this.playerPos);
@@ -377,6 +595,7 @@ export class CasinoEngine {
       this.callbacks.onRoomChange?.(roomLabel);
     }
     this.emitMinimapSnapshot();
+    this.renderer.render(this.scene, this.camera);
     return true;
   }
 
@@ -412,6 +631,14 @@ export class CasinoEngine {
   }
 
   public resetPlayerPosition(): void {
+    this.isDrivingCar = false;
+    if (this.playerCar) {
+      this.scene.remove(this.playerCar.handle.root);
+      this.playerCar.handle.dispose();
+      this.playerCar = null;
+    }
+    this.player.root.visible = true;
+    this.syncDrivingHud(true);
     this.playerPos.x = PLAYER_SPAWN.x;
     this.playerPos.z = PLAYER_SPAWN.z;
     this.playerYaw = PLAYER_SPAWN.rotationY;
@@ -433,6 +660,8 @@ export class CasinoEngine {
       playerZ: this.playerPos.z,
       playerYaw: this.playerYaw,
       npcs: this.npcs.npcs.map((n) => ({ x: n.agent.x, z: n.agent.z })),
+      cityCars: this.cityActors.cars.map((c) => ({ x: c.x, z: c.z })),
+      playerCarPos: this.playerCar ? { x: this.playerCar.x, z: this.playerCar.z } : null,
       nearestBoothId: this.lastNearestId,
     });
   }
@@ -461,15 +690,21 @@ export class CasinoEngine {
   };
 
   private triggerContextInteract(): void {
-    const candidates: Array<{ type: 'booth' | 'chest' | 'npc'; dist: number }> = [];
+    if (this.isDrivingCar) return;
+    const candidates: Array<{ type: 'booth' | 'chest' | 'npc' | 'garage'; dist: number }> = [];
     if (this.lastNearestId) candidates.push({ type: 'booth', dist: this.lastNearestDist });
     if (this.lastNearestChestId) candidates.push({ type: 'chest', dist: this.lastNearestChestDist });
+    if (this.lastNearGarage) candidates.push({ type: 'garage', dist: 0.4 });
     if (this.lastNearestNpcId) candidates.push({ type: 'npc', dist: this.lastNearestNpcDist + 0.35 });
     candidates.sort((a, b) => a.dist - b.dist);
 
     const best = candidates[0];
     if (!best) return;
 
+    if (best.type === 'garage') {
+      this.callbacks.onOpenGarageRequest?.();
+      return;
+    }
     if (best.type === 'booth' && this.lastNearestId) {
       const booth = BOOTHS.find((b) => b.id === this.lastNearestId);
       if (booth) {
@@ -507,18 +742,23 @@ export class CasinoEngine {
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       code === 'ShiftLeft' ||
-      code === 'ShiftRight'
+      code === 'ShiftRight' ||
+      code === 'Space'
     ) {
       this.keysHeld.add(code);
     }
 
-    if (code === 'Space' && !e.repeat && !this.movementBlocked) {
+    if (code === 'Space' && !e.repeat && !this.movementBlocked && !this.isDrivingCar) {
       e.preventDefault();
       this.triggerDash();
     }
 
     if (code === 'KeyE' && !e.repeat && !this.movementBlocked) {
       this.triggerContextInteract();
+    }
+
+    if (code === 'KeyF' && !e.repeat && !this.movementBlocked) {
+      this.toggleBoardOrExitCar();
     }
   };
 
@@ -555,7 +795,8 @@ export class CasinoEngine {
     this.dragStartX = e.clientX;
     this.dragStartY = e.clientY;
     this.cameraYaw -= dx * 0.006;
-    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + dy * 0.004, 0.45, 1.18);
+    const minPitch = this.playerPos.z > 37.0 ? 0.24 : 0.45;
+    this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + dy * 0.004, minPitch, 1.18);
   };
 
   private onPointerUp = (e: PointerEvent): void => {
@@ -609,7 +850,8 @@ export class CasinoEngine {
 
   private onWheel = (e: WheelEvent): void => {
     if (this.screenState !== 'playing' || this.movementBlocked) return;
-    this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + e.deltaY * 0.005, 7.5, 15.0);
+    const maxDist = this.playerPos.z > 37.0 ? 19.0 : 15.0;
+    this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + e.deltaY * 0.005, 7.5, maxDist);
   };
 
   private bindEvents(): void {
@@ -647,13 +889,48 @@ export class CasinoEngine {
   }
 
   private clampCameraToPalace(rawCamX: number, rawCamY: number, rawCamZ: number): { x: number; y: number; z: number } {
-    const camMargin = 1.15;
-    let cx = THREE.MathUtils.clamp(rawCamX, WORLD_MIN_X + camMargin, WORLD_MAX_X - camMargin);
-    let cz = THREE.MathUtils.clamp(rawCamZ, WORLD_MIN_Z + camMargin, WORLD_MAX_Z - camMargin);
-    let cy = rawCamY;
-
     const px = this.playerPos.x;
     const pz = this.playerPos.z;
+
+    // Outside in Candy City: free twilight camera above ground, keeping clear of Casino facade & Garage roof
+    if (pz > 37.0) {
+      let cx = THREE.MathUtils.clamp(rawCamX, -82, 82);
+      let cz = THREE.MathUtils.clamp(rawCamZ, 34, 132);
+      let cy = Math.max(2.4, rawCamY);
+
+      // Keep camera line-of-sight clear inside walk-in Garage Candy Motors
+      if (px >= GARAGE_BOUNDS.minX - 0.5 && px <= GARAGE_BOUNDS.maxX + 0.5 && pz >= 38.0 && pz <= GARAGE_BOUNDS.maxZ + 0.2) {
+        cy = Math.min(cy, 3.6);
+        cz = THREE.MathUtils.clamp(cz, 39.2, 54.0);
+        if (cz > 48.2) {
+          cx = THREE.MathUtils.clamp(cx, GARAGE_BOUNDS.doorMinX + 0.8, GARAGE_BOUNDS.doorMaxX - 0.8);
+        } else {
+          cx = THREE.MathUtils.clamp(cx, GARAGE_BOUNDS.minX + 1.0, GARAGE_BOUNDS.maxX - 1.0);
+        }
+        return { x: cx, y: cy, z: cz };
+      }
+
+      // Prevent outdoor camera from clipping behind/inside the Garage building & doorway header
+      if (pz > GARAGE_BOUNDS.maxZ + 0.2 && cx >= 45.0 && cx <= 63.0 && cz >= 37.5 && cz <= 49.5) {
+        cz = 49.5;
+      }
+
+      if (pz > 43.5 && cz < 41.8 && Math.abs(cx) < 43) {
+        cz = 41.8;
+      } else if (pz > 38.5 && cz < 38.4 && Math.abs(cx) < 43) {
+        if (Math.abs(px) > 3.8) {
+          cz = 38.4;
+        } else {
+          cx = THREE.MathUtils.clamp(cx, -3.4, 3.4);
+        }
+      }
+      return { x: cx, y: cy, z: cz };
+    }
+
+    const camMargin = 1.15;
+    let cx = THREE.MathUtils.clamp(rawCamX, WORLD_MIN_X + camMargin, WORLD_MAX_X - camMargin);
+    let cz = THREE.MathUtils.clamp(rawCamZ, WORLD_MIN_Z + camMargin, WORLD_MAX_Z + 12);
+    let cy = Math.min(WALL_HEIGHT - 0.65, rawCamY);
 
     // 1. Keep camera clear of horizontal corridors (West/East: z in [-4, 4])
     const inHorizCorridor =
@@ -705,6 +982,9 @@ export class CasinoEngine {
         }
         if (!onCenterVertAxis && !onWestVertAxis && !onEastVertAxis) {
           cz = THREE.MathUtils.clamp(cz, zone.minZ + camMargin, zone.maxZ - camMargin);
+        } else if (zone.id === 'south' && pz > 31 && Math.abs(px) <= 3.6) {
+          // Allow camera to look smoothly out the south exit doorway
+          cz = Math.min(cz, 43.0);
         }
         break;
       }
@@ -721,6 +1001,7 @@ export class CasinoEngine {
     }
 
     this.confetti.update(dt);
+    this.cityWorld.update(this.elapsed);
 
     if (this.screenState === 'title') {
       const tourAngle = this.elapsed * 0.16;
@@ -737,6 +1018,7 @@ export class CasinoEngine {
       this.camera.lookAt(_camLookCurrent);
 
       this.npcs.update(dt, this.elapsed);
+      this.cityActors.update(dt, this.elapsed);
       this.hiddenChests.update(dt, this.elapsed, null);
       this.particles.update(dt, this.elapsed, 0, 0, false);
       this.player.updateAnimation(dt, 0, 0, this.elapsed);
@@ -764,105 +1046,220 @@ export class CasinoEngine {
     if (!this.movementBlocked) {
       if (Math.abs(this.camJoystick.x) > 0.04 || Math.abs(this.camJoystick.y) > 0.04) {
         this.cameraYaw -= this.camJoystick.x * 2.35 * dt;
-        this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + this.camJoystick.y * 1.1 * dt, 0.45, 1.18);
+        const minPitch = this.playerPos.z > 37.0 ? 0.24 : 0.45;
+        this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + this.camJoystick.y * 1.1 * dt, minPitch, 1.18);
       }
 
-      const kb = this.getKeyboardMoveAxis();
-      let inputX = kb.x + this.moveJoystick.x;
-      let inputY = kb.y + this.moveJoystick.y;
-      const inputLen = Math.hypot(inputX, inputY);
-      if (inputLen > 1) {
-        inputX /= inputLen;
-        inputY /= inputLen;
-      }
+      if (this.isDrivingCar && this.playerCar) {
+        const car = this.playerCar;
+        const kb = this.getKeyboardMoveAxis();
+        const rawSteer = Math.max(-1, Math.min(1, -(kb.x + this.moveJoystick.x)));
+        const rawThrottle = Math.max(-1, Math.min(1, -(kb.y + this.moveJoystick.y)));
+        const handbrake = this.keysHeld.has('Space');
+        const wantsTurbo =
+          this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.sprintJoystick;
 
-      const moveMag = Math.min(1, Math.hypot(inputX, inputY));
-      const wantsSprint =
-        this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.sprintJoystick;
-
-      if (wantsSprint && moveMag > 0.08 && !this.sprintExhausted && this.stamina > 0.5) {
-        isSprinting = true;
-        this.stamina = Math.max(0, this.stamina - 28 * dt);
-        if (this.stamina <= 0.1) {
-          this.sprintExhausted = true;
-        }
-      } else {
-        this.stamina = Math.min(100, this.stamina + 20 * dt);
-        if (this.sprintExhausted && this.stamina >= 25) {
-          this.sprintExhausted = false;
-        }
-      }
-
-      const maxSpeed = this.dashTimer > 0 ? 19.5 : isSprinting ? 12.2 : 7.6;
-
-      if (this.dashTimer > 0 || moveMag > 0.06) {
-        if (this.dashTimer > 0) {
-          _moveDir.set(this.dashDirX, 0, this.dashDirZ).normalize();
+        if (wantsTurbo && Math.abs(rawThrottle) > 0.1 && !this.sprintExhausted && this.stamina > 0.5) {
+          isSprinting = true;
+          this.stamina = Math.max(0, this.stamina - 24 * dt);
+          if (this.stamina <= 0.1) this.sprintExhausted = true;
         } else {
-          const cosY = Math.cos(this.cameraYaw);
-          const sinY = Math.sin(this.cameraYaw);
-          const worldX = inputX * cosY + inputY * sinY;
-          const worldZ = -inputX * sinY + inputY * cosY;
-          _moveDir.set(worldX, 0, worldZ).normalize();
+          this.stamina = Math.min(100, this.stamina + 22 * dt);
+          if (this.sprintExhausted && this.stamina >= 25) this.sprintExhausted = false;
         }
 
-        const prevX = this.playerPos.x;
-        const prevZ = this.playerPos.z;
+        const topSpeed = car.config.maxSpeed * (isSprinting ? 1.32 : 1.0);
+        const reverseTop = -car.config.maxSpeed * 0.45;
 
-        const targetSpeed = this.dashTimer > 0 ? maxSpeed : maxSpeed * moveMag;
-        this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, targetSpeed, 1 - Math.exp(-16 * dt));
+        if (handbrake) {
+          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-9 * dt));
+        } else if (rawThrottle > 0.06) {
+          car.speed = Math.min(topSpeed, car.speed + car.config.accel * (isSprinting ? 1.35 : 1) * rawThrottle * dt);
+        } else if (rawThrottle < -0.06) {
+          if (car.speed > 1.2) {
+            car.speed = Math.max(0, car.speed - car.config.accel * 1.9 * dt);
+          } else {
+            car.speed = Math.max(reverseTop, car.speed + car.config.accel * 0.75 * rawThrottle * dt);
+          }
+        } else {
+          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-3.4 * dt));
+          if (Math.abs(car.speed) < 0.05) car.speed = 0;
+        }
 
-        const totalStep = this.currentSpeed * dt;
-        const subSteps = Math.max(1, Math.ceil(totalStep / 0.25));
-        const subStepDist = totalStep / subSteps;
-        let curX = prevX;
-        let curZ = prevZ;
+        const speedFactor = Math.min(1, Math.abs(car.speed) / 4.2);
+        const steerSign = car.speed >= -0.2 ? 1 : -1;
+        car.yaw += rawSteer * steerSign * car.config.turnSpeed * (0.35 + 0.65 * speedFactor) * dt;
+
+        const dirX = Math.sin(car.yaw);
+        const dirZ = Math.cos(car.yaw);
+        const stepDist = car.speed * dt;
+        const subSteps = Math.max(1, Math.ceil(Math.abs(stepDist) / 0.3));
+        let cx = car.x;
+        let cz = car.z;
         for (let s = 0; s < subSteps; s++) {
-          const resolved = resolveCircleObstacles(
-            {
-              x: curX + _moveDir.x * subStepDist,
-              z: curZ + _moveDir.z * subStepDist,
-            },
-            PLAYER_RADIUS,
-            STATIC_OBSTACLES,
+          const next = resolveCircleObstacles(
+            { x: cx + (dirX * stepDist) / subSteps, z: cz + (dirZ * stepDist) / subSteps },
+            1.28,
+            ALL_STATIC_OBSTACLES,
+            undefined,
+            undefined,
+            [CITY_MAIN_ZONE],
           );
-          curX = resolved.x;
-          curZ = resolved.z;
+          cx = THREE.MathUtils.clamp(next.x, CITY_MAIN_ZONE.minX + 1.4, CITY_MAIN_ZONE.maxX - 1.4);
+          cz = THREE.MathUtils.clamp(next.z, 39.2, CITY_MAIN_ZONE.maxZ - 1.4);
         }
 
-        const actualDist = Math.hypot(curX - prevX, curZ - prevZ);
-        this.playerPos.x = curX;
-        this.playerPos.z = curZ;
-        playerMoving = actualDist > 0.008;
+        // Gentle traffic car separation so player car doesn't lock onto traffic
+        for (let i = 0; i < this.cityActors.cars.length; i++) {
+          const tc = this.cityActors.cars[i];
+          const dx = cx - tc.x;
+          const dz = cz - tc.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.001 && dist < 2.6) {
+            const push = (2.6 - dist) * 0.6;
+            cx += (dx / dist) * push;
+            cz += (dz / dist) * push;
+            car.speed *= 0.85;
+          }
+        }
 
-        const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
-        let angleDiff = targetYaw - this.playerYaw;
-        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-        this.playerYaw += angleDiff * (1 - Math.exp(-15 * dt));
+        const moved = Math.hypot(cx - car.x, cz - car.z);
+        if (Math.abs(stepDist) > 0.05 && moved < Math.abs(stepDist) * 0.35) {
+          car.speed *= 0.45;
+        }
 
-        this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
-        this.player.root.rotation.y = this.playerYaw;
-        this.player.updateAnimation(
-          dt,
-          Math.min(1.35, actualDist / Math.max(0.001, 7.6 * dt)),
-          actualDist,
-          this.elapsed,
-        );
+        car.x = cx;
+        car.z = cz;
+        car.wheelPhase += (car.speed / 0.34) * dt;
+        car.handle.root.position.set(car.x, getGroundYAt(car.x, car.z), car.z);
+        car.handle.root.rotation.y = car.yaw;
+        for (let w = 0; w < car.handle.wheels.length; w++) {
+          car.handle.wheels[w].rotation.x = car.wheelPhase;
+        }
 
-        if (actualDist > 0.015) {
-          soundEngine.playFootstep();
+        this.playerPos.x = car.x;
+        this.playerPos.z = car.z;
+        this.playerYaw = car.yaw;
+        playerMoving = Math.abs(car.speed) > 0.4;
+
+        if (!this.isDraggingCamera && Math.abs(this.camJoystick.x) < 0.05 && Math.abs(car.speed) > 1.2) {
+          const desiredCamYaw = car.yaw + (car.speed >= 0 ? Math.PI : 0);
+          let diff = desiredCamYaw - this.cameraYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.cameraYaw += diff * (1 - Math.exp(-2.8 * dt));
+        }
+
+        if (isSprinting && Math.random() < 0.35) {
+          this.confetti.burst(car.x - dirX * 1.9, 0.45, car.z - dirZ * 1.9, 2);
         }
       } else {
-        this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, 0, 1 - Math.exp(-14 * dt));
-        this.player.updateAnimation(dt, 0, 0, this.elapsed);
+        const kb = this.getKeyboardMoveAxis();
+        let inputX = kb.x + this.moveJoystick.x;
+        let inputY = kb.y + this.moveJoystick.y;
+        const inputLen = Math.hypot(inputX, inputY);
+        if (inputLen > 1) {
+          inputX /= inputLen;
+          inputY /= inputLen;
+        }
+
+        const moveMag = Math.min(1, Math.hypot(inputX, inputY));
+        const wantsSprint =
+          this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.sprintJoystick;
+
+        if (wantsSprint && moveMag > 0.08 && !this.sprintExhausted && this.stamina > 0.5) {
+          isSprinting = true;
+          this.stamina = Math.max(0, this.stamina - 28 * dt);
+          if (this.stamina <= 0.1) {
+            this.sprintExhausted = true;
+          }
+        } else {
+          this.stamina = Math.min(100, this.stamina + 20 * dt);
+          if (this.sprintExhausted && this.stamina >= 25) {
+            this.sprintExhausted = false;
+          }
+        }
+
+        const maxSpeed = this.dashTimer > 0 ? 19.5 : isSprinting ? 12.2 : 7.6;
+
+        if (this.dashTimer > 0 || moveMag > 0.06) {
+          if (this.dashTimer > 0) {
+            _moveDir.set(this.dashDirX, 0, this.dashDirZ).normalize();
+          } else {
+            const cosY = Math.cos(this.cameraYaw);
+            const sinY = Math.sin(this.cameraYaw);
+            const worldX = inputX * cosY + inputY * sinY;
+            const worldZ = -inputX * sinY + inputY * cosY;
+            _moveDir.set(worldX, 0, worldZ).normalize();
+          }
+
+          const prevX = this.playerPos.x;
+          const prevZ = this.playerPos.z;
+
+          const targetSpeed = this.dashTimer > 0 ? maxSpeed : maxSpeed * moveMag;
+          this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, targetSpeed, 1 - Math.exp(-16 * dt));
+
+          const totalStep = this.currentSpeed * dt;
+          const subSteps = Math.max(1, Math.ceil(totalStep / 0.25));
+          const subStepDist = totalStep / subSteps;
+          let curX = prevX;
+          let curZ = prevZ;
+          for (let s = 0; s < subSteps; s++) {
+            const resolved = resolveCircleObstacles(
+              {
+                x: curX + _moveDir.x * subStepDist,
+                z: curZ + _moveDir.z * subStepDist,
+              },
+              PLAYER_RADIUS,
+              ALL_STATIC_OBSTACLES,
+              undefined,
+              undefined,
+              ALL_WALKABLE_ZONES,
+            );
+            curX = resolved.x;
+            curZ = resolved.z;
+          }
+
+          const actualDist = Math.hypot(curX - prevX, curZ - prevZ);
+          this.playerPos.x = curX;
+          this.playerPos.z = curZ;
+          playerMoving = actualDist > 0.008;
+
+          const targetYaw = Math.atan2(_moveDir.x, _moveDir.z);
+          let angleDiff = targetYaw - this.playerYaw;
+          while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+          while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+          this.playerYaw += angleDiff * (1 - Math.exp(-15 * dt));
+
+          const groundY = getGroundYAt(this.playerPos.x, this.playerPos.z);
+          this.player.root.position.set(this.playerPos.x, groundY, this.playerPos.z);
+          this.player.root.rotation.y = this.playerYaw;
+          this.player.updateAnimation(
+            dt,
+            Math.min(1.35, actualDist / Math.max(0.001, 7.6 * dt)),
+            actualDist,
+            this.elapsed,
+          );
+
+          if (actualDist > 0.015) {
+            soundEngine.playFootstep();
+          }
+        } else {
+          this.currentSpeed = THREE.MathUtils.lerp(this.currentSpeed, 0, 1 - Math.exp(-14 * dt));
+          this.player.updateAnimation(dt, 0, 0, this.elapsed);
+        }
       }
     } else {
       this.stamina = Math.min(100, this.stamina + 22 * dt);
-      this.player.updateAnimation(dt, 0, 0, this.elapsed);
+      if (this.playerCar && this.isDrivingCar) {
+        this.playerCar.speed = THREE.MathUtils.lerp(this.playerCar.speed, 0, 1 - Math.exp(-6 * dt));
+      } else {
+        this.player.updateAnimation(dt, 0, 0, this.elapsed);
+      }
     }
 
     this.npcs.update(dt, this.elapsed, this.talkingNpcId, this.playerPos);
+    this.cityActors.update(dt, this.elapsed, this.playerPos);
     this.particles.update(
       dt,
       this.elapsed,
@@ -884,6 +1281,12 @@ export class CasinoEngine {
     if (roomLabel !== this.lastRoomLabel) {
       this.lastRoomLabel = roomLabel;
       this.callbacks.onRoomChange?.(roomLabel);
+    }
+
+    const nearGarage = !this.isDrivingCar && isNearGarage(this.playerPos);
+    if (nearGarage !== this.lastNearGarage) {
+      this.lastNearGarage = nearGarage;
+      this.callbacks.onNearGarageChange?.(nearGarage);
     }
 
     const nearest = findNearestBooth(this.playerPos, BOOTHS);
@@ -919,6 +1322,7 @@ export class CasinoEngine {
     this.hudSyncTimer += dt;
     if (this.hudSyncTimer >= 0.1) {
       this.hudSyncTimer = 0;
+      this.syncDrivingHud(false);
       this.callbacks.onMovementHudUpdate?.({
         stamina: Math.round(this.stamina),
         dashCooldownRatio: Math.max(0, Math.min(1, this.dashCooldown / 1.35)),
@@ -939,17 +1343,45 @@ export class CasinoEngine {
       this.camera.updateProjectionMatrix();
     }
 
+    // Smooth indoor/outdoor sky, fog, framing, and directional shadow target
+    const isOutdoors = this.playerPos.z > 37.0;
+    if (isOutdoors !== this.wasOutdoors) {
+      this.wasOutdoors = isOutdoors;
+      if (isOutdoors) {
+        this.cameraPitch = Math.min(this.cameraPitch, 0.36);
+        this.cameraDistance = Math.max(this.cameraDistance, 13.8);
+      } else {
+        this.cameraPitch = Math.max(this.cameraPitch, 0.72);
+        this.cameraDistance = Math.min(this.cameraDistance, 11.4);
+      }
+    }
+
+    const envDamp = 1 - Math.exp(-4.0 * dt);
+    const bgColor = this.scene.background as THREE.Color;
+    bgColor.lerp(isOutdoors ? _outdoorSkyColor : _indoorSkyColor, envDamp);
+    this.sceneFog.color.copy(bgColor);
+    const targetFogDensity = isOutdoors ? 0.0036 : 0.011;
+    this.sceneFog.density = THREE.MathUtils.lerp(this.sceneFog.density, targetFogDensity, envDamp);
+    this.hemiLight.color.lerp(isOutdoors ? _outdoorHemiSky : _indoorHemiSky, envDamp);
+    this.hemiLight.groundColor.lerp(isOutdoors ? _outdoorHemiGround : _indoorHemiGround, envDamp);
+    const targetHemiInt = this.isSoftwareGl ? 1.38 : isOutdoors ? 1.42 : 1.0;
+    this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, targetHemiInt, envDamp);
+
+    this.keyLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
+    this.keyLight.position.set(this.playerPos.x + 14, isOutdoors ? 24 : 18, this.playerPos.z + 12);
+    this.keyLight.target.updateMatrixWorld();
+
     const horizDist = Math.cos(this.cameraPitch) * this.cameraDistance;
     const vertDist = Math.sin(this.cameraPitch) * this.cameraDistance;
 
     const clamped = this.clampCameraToPalace(
       this.playerPos.x + Math.sin(this.cameraYaw) * horizDist,
-      Math.min(WALL_HEIGHT - 0.65, 1.1 + vertDist),
+      isOutdoors ? 1.3 + vertDist * 1.1 : Math.min(WALL_HEIGHT - 0.65, 1.1 + vertDist),
       this.playerPos.z + Math.cos(this.cameraYaw) * horizDist,
     );
 
     _camDesired.set(clamped.x, clamped.y, clamped.z);
-    _camTargetDesired.set(this.playerPos.x, 1.05, this.playerPos.z);
+    _camTargetDesired.set(this.playerPos.x, isOutdoors ? 2.0 : 1.05, this.playerPos.z);
 
     const camDamp = 1 - Math.exp(-9.5 * dt);
     this.camera.position.lerp(_camDesired, camDamp);
@@ -1012,11 +1444,17 @@ export class CasinoEngine {
 
     this.textures.dispose();
     this.room.disposables.forEach((d) => d.dispose());
+    this.cityWorld.dispose();
+    this.cityActors.dispose();
     this.boothsResult.disposables.forEach((d) => d.dispose());
     this.hiddenChests.dispose();
     this.candyPickups.dispose();
     this.npcs.dispose();
     this.player.dispose();
+    if (this.playerCar) {
+      this.playerCar.handle.dispose();
+      this.playerCar = null;
+    }
     this.confetti.dispose();
     this.particles.dispose();
     this.envRT?.dispose();

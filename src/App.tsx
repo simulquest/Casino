@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { GameHud } from './components/GameHud';
+import { GarageModal } from './components/GarageModal';
 import { MiniGameModal } from './components/MiniGameModal';
 import { NpcDialogueCard } from './components/NpcDialogueCard';
 import { PassportModal } from './components/PassportModal';
@@ -43,9 +44,16 @@ import {
   loadProgression,
   saveProgression,
 } from './game/progression';
-import { CasinoEngine, JoystickInput, MovementHudState } from './scene/CasinoEngine';
+import {
+  GarageCarConfig,
+  GarageSaveState,
+  loadGarageState,
+  purchaseGarageCar,
+  saveGarageState,
+} from './game/garage';
+import { CasinoEngine, DrivingHudState, JoystickInput, MovementHudState } from './scene/CasinoEngine';
 
-type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map';
+type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage';
 
 function getInitialScreenState(): GameScreenState {
   if (typeof window === 'undefined') return 'title';
@@ -61,11 +69,19 @@ export default function App() {
   const [candies, setCandies] = useState<number>(() => loadCandies());
   const [openedChests, setOpenedChests] = useState<string[]>(() => loadOpenedChests());
   const [progression, setProgression] = useState<PlayerProgressionState>(() => loadProgression());
+  const [garageState, setGarageState] = useState<GarageSaveState>(() => loadGarageState());
   const [lastDelta, setLastDelta] = useState<{ amount: number; key: number } | null>(null);
   const [hudToast, setHudToast] = useState<{ message: string; key: number } | null>(null);
   const [nearestBooth, setNearestBooth] = useState<BoothConfig | null>(null);
   const [nearestChest, setNearestChest] = useState<HiddenChestConfig | null>(null);
   const [nearestNpc, setNearestNpc] = useState<NpcAgentState | null>(null);
+  const [nearGarage, setNearGarage] = useState(false);
+  const [drivingState, setDrivingState] = useState<DrivingHudState>({
+    isDriving: false,
+    nearParkedCar: false,
+    activeCarName: null,
+    speedKmh: 0,
+  });
   const [activeNpc, setActiveNpc] = useState<{ npc: NpcAgentState; lineIndex: number; tipGranted: number | null } | null>(
     null,
   );
@@ -198,6 +214,14 @@ export default function App() {
     }
   }, []);
 
+  const handleOpenGarage = useCallback(() => {
+    if (screenStateRef.current !== 'playing' || activeBoothRef.current || overlayPanelRef.current !== 'none') return;
+    setActiveNpc(null);
+    engineRef.current?.setTalkingNpcId(null);
+    soundEngine.playOpenBooth();
+    setOverlayPanel('garage');
+  }, []);
+
   useEffect(() => {
     document.body.dataset.state = screenState;
     engineRef.current?.setScreenState(screenState);
@@ -222,6 +246,10 @@ export default function App() {
   }, [progression]);
 
   useEffect(() => {
+    saveGarageState(garageState);
+  }, [garageState]);
+
+  useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
@@ -235,6 +263,9 @@ export default function App() {
         onOpenChestRequest: handleOpenChest,
         onNearestNpcChange: setNearestNpc,
         onTalkNpcRequest: handleTalkNpc,
+        onNearGarageChange: setNearGarage,
+        onOpenGarageRequest: handleOpenGarage,
+        onDrivingStateChange: setDrivingState,
         onPickupCollected: handlePickupCollected,
         onMovementHudUpdate: setMovementHud,
         onRoomChange: handleRoomChange,
@@ -256,7 +287,7 @@ export default function App() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [openBooth, handleOpenChest, handleTalkNpc, handlePickupCollected, handleRoomChange]);
+  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange]);
 
   const handleStart = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -389,6 +420,36 @@ export default function App() {
       }
     },
     [showToast],
+  );
+
+  const handleBuyCar = useCallback(
+    (car: GarageCarConfig) => {
+      const result = purchaseGarageCar(candies, garageState.ownedCarIds, car.id);
+      if (!result.ok) {
+        if (result.reason) showToast(result.reason);
+        return;
+      }
+      soundEngine.playWin(true);
+      setCandies(result.nextCandies);
+      setLastDelta({ amount: -car.price, key: Date.now() });
+      setGarageState({
+        ownedCarIds: result.nextOwnedCarIds,
+        selectedCarId: car.id,
+      });
+      showToast(`${car.name} achetée ! Cliquez sur Conduire pour partir.`);
+    },
+    [candies, garageState.ownedCarIds, showToast],
+  );
+
+  const handleDriveCar = useCallback(
+    (car: GarageCarConfig) => {
+      if (!garageState.ownedCarIds.includes(car.id)) return;
+      setGarageState((prev) => ({ ...prev, selectedCarId: car.id }));
+      setOverlayPanel('none');
+      engineRef.current?.spawnAndBoardCar(car);
+      showToast(`Au volant : ${car.name} !`);
+    },
+    [garageState.ownedCarIds, showToast],
   );
 
   const handleRescueCandies = useCallback(() => {
@@ -536,6 +597,8 @@ export default function App() {
             nearestBooth={nearestBooth}
             nearestChest={nearestChest}
             nearestNpc={nearestNpc}
+            nearGarage={nearGarage}
+            drivingState={drivingState}
             minimapSnapshot={minimapSnapshot}
             modalOpen={anyModalOpen}
             muted={muted}
@@ -544,6 +607,8 @@ export default function App() {
             onOpenPassport={() => setOverlayPanel('passport')}
             onOpenWardrobe={() => setOverlayPanel('wardrobe')}
             onOpenMap={() => setOverlayPanel('map')}
+            onOpenGarage={handleOpenGarage}
+            onToggleCar={() => engineRef.current?.toggleBoardOrExitCar()}
             onOpenBooth={openBooth}
             onOpenChest={handleOpenChest}
             onTalkNpc={handleTalkNpc}
@@ -592,6 +657,17 @@ export default function App() {
           visitedRooms={progression.visitedRooms}
           currentRoom={currentRoom}
           onTeleport={handleTeleport}
+          onClose={() => setOverlayPanel('none')}
+        />
+      )}
+
+      {screenState === 'playing' && overlayPanel === 'garage' && (
+        <GarageModal
+          balance={candies}
+          ownedCarIds={garageState.ownedCarIds}
+          selectedCarId={garageState.selectedCarId}
+          onBuyCar={handleBuyCar}
+          onDriveCar={handleDriveCar}
           onClose={() => setOverlayPanel('none')}
         />
       )}

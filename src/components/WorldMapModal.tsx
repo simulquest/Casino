@@ -124,6 +124,61 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
             <p className="text-xs text-rose-100/80 mb-2">
               Téléportez-vous instantanément vers n’importe quel salon déjà exploré ({salons.filter((s) => visitedRooms.includes(s.label)).length}/10 découverts).
             </p>
+            {/* Exterior City & Garage Destinations */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  snapshot.playerZ > 37 && currentRoom !== 'Garage Candy Motors'
+                    ? 'bg-[#0f2942] border-sky-300'
+                    : 'bg-[#172036] border-sky-400/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-sky-200 truncate">
+                    Candy City · Parvis
+                  </div>
+                  <div className="text-[11px] text-sky-200/75 truncate">
+                    Boulevards, trafic & piétons
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-city-plaza"
+                  onClick={() => onTeleport('city-plaza')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Aller
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  currentRoom === 'Garage Candy Motors'
+                    ? 'bg-[#0c3a57] border-cyan-300'
+                    : 'bg-[#11243a] border-cyan-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-cyan-200 truncate">
+                    Garage Candy Motors
+                  </div>
+                  <div className="text-[11px] text-cyan-200/75 truncate">
+                    Acheter & conduire une voiture
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-garage"
+                  onClick={() => onTeleport('garage')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-cyan-400 text-slate-950 hover:bg-cyan-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Entrer
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {salons.map((salon) => {
                 const discovered = visitedRooms.includes(salon.label);

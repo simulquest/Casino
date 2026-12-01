@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Award,
+  Car,
   Compass,
   Gem,
   Gift,
@@ -17,7 +18,7 @@ import { BoothConfig, HiddenChestConfig, RESCUE_CANDIES } from '../game/config';
 import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { getStreakBonusPct, getVipRank } from '../game/progression';
-import { MovementHudState } from '../scene/CasinoEngine';
+import { DrivingHudState, MovementHudState } from '../scene/CasinoEngine';
 import { CandyCoinIcon } from './CandyIcons';
 import { Minimap } from './Minimap';
 
@@ -36,6 +37,8 @@ interface GameHudProps {
   nearestBooth: BoothConfig | null;
   nearestChest: HiddenChestConfig | null;
   nearestNpc: NpcAgentState | null;
+  nearGarage: boolean;
+  drivingState: DrivingHudState;
   minimapSnapshot: MinimapSnapshot;
   modalOpen: boolean;
   muted: boolean;
@@ -44,6 +47,8 @@ interface GameHudProps {
   onOpenPassport: () => void;
   onOpenWardrobe: () => void;
   onOpenMap: () => void;
+  onOpenGarage: () => void;
+  onToggleCar: () => void;
   onOpenBooth: (booth: BoothConfig) => void;
   onOpenChest: (chest: HiddenChestConfig) => void;
   onTalkNpc: (npc: NpcAgentState) => void;
@@ -67,6 +72,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   nearestBooth,
   nearestChest,
   nearestNpc,
+  nearGarage,
+  drivingState,
   minimapSnapshot,
   modalOpen,
   muted,
@@ -75,6 +82,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenPassport,
   onOpenWardrobe,
   onOpenMap,
+  onOpenGarage,
+  onToggleCar,
   onOpenBooth,
   onOpenChest,
   onTalkNpc,
@@ -87,25 +96,25 @@ export const GameHud: React.FC<GameHudProps> = ({
   const dashReady = movementHud.dashCooldownRatio <= 0.02;
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2 sm:p-5">
       {/* Top Row: Candy Balance + VIP/Location (Left) & Utility Icons + Minimap (Right) */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col items-start gap-2 pointer-events-auto max-w-[60vw]">
+      <div className="flex items-start justify-between gap-2 sm:gap-3">
+        <div className="flex flex-col items-start gap-1.5 sm:gap-2 pointer-events-auto max-w-[50vw] sm:max-w-[60vw]">
           <div
             data-testid="candy-counter"
-            className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl"
+            className="flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl"
             style={{
               background: 'rgba(26, 6, 12, 0.9)',
               border: '1.5px solid rgba(245, 196, 81, 0.6)',
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
             }}
           >
-            <CandyCoinIcon className="w-7 h-7 shrink-0" />
-            <div className="leading-tight">
-              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.14em] font-semibold">
+            <CandyCoinIcon className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+            <div className="leading-tight min-w-0">
+              <div className="flex items-center gap-1 text-[9px] sm:text-[10px] uppercase tracking-[0.1em] sm:tracking-[0.14em] font-semibold truncate">
                 <span className="text-amber-200/75">Bonbons</span>
-                <span aria-hidden="true" className="text-amber-400/50">·</span>
-                <span style={{ color: vip.color }}>{vip.title}</span>
+                <span aria-hidden="true" className="text-amber-400/50 hidden sm:inline">·</span>
+                <span className="hidden sm:inline" style={{ color: vip.color }}>{vip.title}</span>
               </div>
               <div className="flex items-baseline gap-2">
                 <span
@@ -214,8 +223,8 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Top-Right Compact Utility Controls + Clickable Live Minimap */}
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-1.5 pointer-events-auto">
+        <div className="flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
@@ -226,7 +235,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenPassport();
               }}
-              className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border:
@@ -235,9 +244,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Award className="w-4 h-4" />
+              <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {claimableQuestsCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                   {claimableQuestsCount}
                 </span>
               )}
@@ -253,13 +262,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenWardrobe();
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Shirt className="w-4 h-4" />
+              <Shirt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             <button
@@ -272,13 +281,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenMap();
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Compass className="w-4 h-4" />
+              <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
 
             <button
@@ -290,13 +299,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              {muted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
             </button>
 
             <button
@@ -308,27 +317,27 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Pause className="w-4 h-4" />
+              <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
 
           {!modalOpen && (
-            <div className="scale-90 origin-top-right sm:scale-100">
+            <div className="scale-[0.76] origin-top-right sm:scale-100">
               <Minimap snapshot={minimapSnapshot} onOpenMap={onOpenMap} />
             </div>
           )}
         </div>
       </div>
 
-      {/* Bottom Row: Contextual Interaction Prompt (Center) + Compact Sprint/Dash Buttons (Right) */}
-      <div className="relative flex items-end justify-center pb-2 sm:pb-4 min-h-[56px]">
-        {nearestBooth && !modalOpen && (
+      {/* Bottom Row: Contextual Interaction Prompt / Driving Bar (Center) + Mobility Controls (Right) */}
+      <div className="relative flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 pb-1 sm:pb-4 min-h-[56px]">
+        {!drivingState.isDriving && nearestBooth && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -358,7 +367,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!nearestBooth && nearestChest && !modalOpen && (
+        {!drivingState.isDriving && !nearestBooth && nearestChest && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -388,7 +397,67 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!nearestBooth && !nearestChest && nearestNpc && !modalOpen && (
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && nearGarage && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="garage-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenGarage();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(12, 34, 58, 0.95)',
+              border: '2px solid #38bdf8',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-400 text-slate-950 font-extrabold text-sm shadow">
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-sky-200">
+                Appuyez sur [E] · Garage Candy Motors
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                Acheter & conduire une voiture
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && drivingState.nearParkedCar && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="board-car-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onToggleCar();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(12, 34, 58, 0.95)',
+              border: '2px solid #34d399',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-400 text-slate-950 font-extrabold text-sm shadow">
+              F
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-emerald-200">
+                Appuyez sur [F] pour monter
+              </span>
+              <span className="block text-[11px] sm:text-xs text-sky-200 font-semibold">
+                {drivingState.activeCarName}
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !drivingState.nearParkedCar && nearestNpc && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -418,9 +487,43 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {/* Bottom-Right Mobility Controls (Dash & Sprint) */}
+        {drivingState.isDriving && !modalOpen && (
+          <div
+            data-testid="driving-hud"
+            className="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl"
+            style={{
+              background: 'rgba(14, 23, 38, 0.94)',
+              border: '2px solid rgba(56, 189, 248, 0.72)',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <Car className="w-5 h-5 text-sky-400 shrink-0" />
+            <div className="leading-tight">
+              <span className="block text-[11px] font-bold text-sky-200 truncate max-w-[160px]">
+                {drivingState.activeCarName}
+              </span>
+              <span data-testid="driving-speed" className="block text-sm font-extrabold tabular-nums text-amber-300">
+                {drivingState.speedKmh} km/h
+              </span>
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="btn-toggle-car"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleCar();
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer"
+            >
+              Sortir [F]
+            </button>
+          </div>
+        )}
+
+        {/* Bottom-Right Mobility Controls (Sprint/Turbo & Dash/Brake) */}
         {!modalOpen && (
-          <div className="absolute right-0 bottom-2 sm:bottom-4 flex items-center gap-2 pointer-events-auto">
+          <div className="sm:absolute sm:right-0 sm:bottom-4 flex items-center gap-2 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
@@ -433,30 +536,32 @@ export const GameHud: React.FC<GameHudProps> = ({
                   ? 'bg-amber-400 text-[#24060d] border-amber-200'
                   : 'bg-[#1a060c]/88 text-amber-200 border-amber-400/40 hover:border-amber-300'
               }`}
-              title="Maintenir pour sprinter [Maj]"
+              title={drivingState.isDriving ? 'Maintenir pour Turbo [Maj]' : 'Maintenir pour sprinter [Maj]'}
             >
-              Sprint [Maj]
+              {drivingState.isDriving ? 'Turbo [Maj]' : 'Sprint [Maj]'}
             </button>
 
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="btn-dash"
-              disabled={!dashReady}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onDash();
-              }}
-              className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
-                dashReady
-                  ? 'bg-amber-400 text-[#24060d] border-amber-200 hover:bg-amber-300 cursor-pointer'
-                  : 'bg-[#1a060c]/85 text-amber-200/45 border-amber-400/20 cursor-not-allowed'
-              }`}
-              title="Propulsion rapide [Espace]"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              Dash [Espace]
-            </button>
+            {!drivingState.isDriving && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-dash"
+                disabled={!dashReady}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onDash();
+                }}
+                className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
+                  dashReady
+                    ? 'bg-amber-400 text-[#24060d] border-amber-200 hover:bg-amber-300 cursor-pointer'
+                    : 'bg-[#1a060c]/85 text-amber-200/45 border-amber-400/20 cursor-not-allowed'
+                }`}
+                title="Propulsion rapide [Espace]"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                Dash [Espace]
+              </button>
+            )}
           </div>
         )}
       </div>

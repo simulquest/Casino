@@ -252,6 +252,8 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
   addCorridorRunner(-32, 16, 3.4, 10.8);
   addCorridorRunner(32, -16, 3.4, 10.8);
   addCorridorRunner(32, 16, 3.4, 10.8);
+  // Grand south exit carpet through Salon Émeraude toward Candy City
+  addCorridorRunner(0, 30, 3.4, 14.0);
 
   // Central Spawn Medallion
   const medallionMat = trackMat(
@@ -344,8 +346,9 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
   addWallSegment(-8, -47, 8, Math.PI);
   addWallSegment(8, -47, 8, Math.PI);
 
-  // Salon Émeraude · Sud (x [-14,14], z [23,37]; north door x [-4,4])
-  addWallSegment(0, 37, 28, Math.PI);
+  // Salon Émeraude · Sud (x [-14,14], z [23,37]; north & south exit doors x [-4,4])
+  addWallSegment(-9, 37, 10, Math.PI);
+  addWallSegment(9, 37, 10, Math.PI);
   addWallSegment(-14, 30, 14, Math.PI / 2);
   addWallSegment(14, 30, 14, -Math.PI / 2);
   addWallSegment(-9, 23, 10, 0);
@@ -390,6 +393,7 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
   addDoorwayArch(32, -21, Math.PI / 2);
   addDoorwayArch(32, 11, Math.PI / 2);
   addDoorwayArch(32, 21, Math.PI / 2);
+  addDoorwayArch(0, 37, Math.PI / 2);
 
   // --- 3. Ceilings & Coffer Studs ---
   const addCeilingZone = (cx: number, cz: number, w: number, d: number, y = WALL_HEIGHT) => {
@@ -638,8 +642,8 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
     { x: 39.68, z: 2.6, rotY: -Math.PI / 2 },
     { x: -3.6, z: -58.68, rotY: 0 },
     { x: 3.6, z: -58.68, rotY: 0 },
-    { x: -3.6, z: 36.68, rotY: Math.PI },
-    { x: 3.6, z: 36.68, rotY: Math.PI },
+    { x: -4.65, z: 36.68, rotY: Math.PI },
+    { x: 4.65, z: 36.68, rotY: Math.PI },
   ];
 
   for (const cs of curtainSpots) {
@@ -713,8 +717,9 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
   // Salon Impérial · Nord dual VIP bars (flanking the Treasury corridor entrance)
   buildCandyBar(-8.6, -35.6, 0, [0xff4d79, 0x38d9a9, 0xffb830], 4.1);
   buildCandyBar(8.6, -35.6, 0, [0xb185ff, 0xfacc15, 0xfb7185], 4.1);
-  // Salon Émeraude · Sud Bar
-  buildCandyBar(0, 35.4, Math.PI, [0x22c55e, 0xfde047, 0x34d399, 0x67e8f9], 4.7);
+  // Salon Émeraude · Sud Dual Bars (flanking the Candy City exit)
+  buildCandyBar(-8.2, 35.4, Math.PI, [0x22c55e, 0xfde047, 0x34d399], 3.8);
+  buildCandyBar(8.2, 35.4, Math.PI, [0x67e8f9, 0xfde047, 0x22c55e], 3.8);
 
   // Salon Royal · Ouest Sofa (x = -35.8, z = 0)
   const westLounge = new THREE.Group();
