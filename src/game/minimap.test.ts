@@ -22,6 +22,6 @@ test('getMinimapRects returns all 19 connected salons and corridors inside viewp
     assert.ok(r.w > 0 && r.h > 0);
     assert.ok(r.x >= 8 && r.y >= 8);
   }
-  assert.equal(BOOTHS.length, 21);
-  assert.equal(HIDDEN_CHESTS.length, 12);
+  assert.equal(BOOTHS.length, 24);
+  assert.equal(HIDDEN_CHESTS.length, 14);
 });

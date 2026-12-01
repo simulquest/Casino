@@ -49,8 +49,8 @@ export const TRACK_POINTS: Array<{ x: number; z: number }> = [
   { x: 20, z: 178 }, // 11
 ];
 
-/** Index des points de piste servant de portes de passage (8 par tour). */
-export const GATE_TRACK_IDX = [0, 2, 3, 4, 5, 6, 7, 8];
+/** Index des points de piste servant de portes de passage (8 par tour, sur les 4 côtés). */
+export const GATE_TRACK_IDX = [0, 2, 3, 5, 6, 8, 9, 10];
 
 export const GATE_RADIUS = 9.5;
 
@@ -69,6 +69,30 @@ export const TRACK_CUM_DIST: number[] = (() => {
 })();
 
 export const TRACK_LOOP_LENGTH = TRACK_CUM_DIST[TRACK_CUM_DIST.length - 1];
+
+/** Progression continue (0..TRACK_LOOP_LENGTH mètres) projetée sur la boucle de piste. */
+export function computeTrackSplineProgress(x: number, z: number): number {
+  let bestDistSq = Infinity;
+  let bestProg = 0;
+  const n = TRACK_POINTS.length;
+  for (let i = 0; i < n; i++) {
+    const a = TRACK_POINTS[i];
+    const b = TRACK_POINTS[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const lenSq = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / lenSq));
+    const px = a.x + dx * t;
+    const pz = a.z + dz * t;
+    const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      const segLen = TRACK_CUM_DIST[i + 1] - TRACK_CUM_DIST[i];
+      bestProg = TRACK_CUM_DIST[i] + t * segLen;
+    }
+  }
+  return bestProg;
+}
 
 export const RACE_TOTAL_LAPS = 2;
 
@@ -148,45 +172,70 @@ function barrierForEdge(
   if (len < 0.01) return [];
   const nx = -dz / len;
   const nz = dx / len;
-  // Extrémités du segment de barrière décalé (AABB fidèle au segment)
   const ax2 = ax + nx * offset;
   const az2 = az + nz * offset;
   const bx2 = bx + nx * offset;
   const bz2 = bz + nz * offset;
-  const cx = (ax2 + bx2) / 2;
-  const cz = (az2 + bz2) / 2;
-  const halfW = Math.abs(bx2 - ax2) / 2 + 0.45;
-  const halfD = Math.abs(bz2 - az2) / 2 + 0.45;
 
-  // Découpe autour du couloir d'entrée (traversée de la ligne droite nord)
-  const minX = cx - halfW;
-  const maxX = cx + halfW;
-  if (cz > ENTRY_CORRIDOR.minZ && cz < ENTRY_CORRIDOR.maxZ && minX < ENTRY_CORRIDOR.maxX && maxX > ENTRY_CORRIDOR.minX) {
-    const pieces: ObstacleBox[] = [];
-    const leftSpan = ENTRY_CORRIDOR.minX - minX;
-    const rightSpan = maxX - ENTRY_CORRIDOR.maxX;
-    if (leftSpan > 1.4) {
-      pieces.push({
-        id: `${id}-l`,
-        x: minX + leftSpan / 2,
-        z: cz,
-        halfW: leftSpan / 2,
-        halfD,
-      });
+  // Subdivise les segments obliques en petits tronçons fidèles à la courbe
+  // afin que leurs coins AABB n'empiètent jamais sur la chaussée asphalte.
+  const isDiagonal = Math.abs(bx2 - ax2) > 0.5 && Math.abs(bz2 - az2) > 0.5;
+  const subCount = isDiagonal ? Math.max(2, Math.ceil(len / 1.65)) : 1;
+  const boxes: ObstacleBox[] = [];
+
+  for (let s = 0; s < subCount; s++) {
+    const t0 = s / subCount;
+    const t1 = (s + 1) / subCount;
+    const sx0 = ax2 + (bx2 - ax2) * t0;
+    const sz0 = az2 + (bz2 - az2) * t0;
+    const sx1 = ax2 + (bx2 - ax2) * t1;
+    const sz1 = az2 + (bz2 - az2) * t1;
+    const cx = (sx0 + sx1) * 0.5;
+    const cz = (sz0 + sz1) * 0.5;
+    const halfW = Math.abs(sx1 - sx0) * 0.5 + 0.42;
+    const halfD = Math.abs(sz1 - sz0) * 0.5 + 0.42;
+    const segId = subCount === 1 ? id : `${id}-s${s}`;
+
+    const minX = cx - halfW;
+    const maxX = cx + halfW;
+    if (
+      cz + halfD > ENTRY_CORRIDOR.minZ &&
+      cz - halfD < ENTRY_CORRIDOR.maxZ &&
+      minX < ENTRY_CORRIDOR.maxX &&
+      maxX > ENTRY_CORRIDOR.minX
+    ) {
+      const leftSpan = ENTRY_CORRIDOR.minX - minX;
+      const rightSpan = maxX - ENTRY_CORRIDOR.maxX;
+      if (leftSpan > 1.4) {
+        boxes.push({
+          id: `${segId}-l`,
+          x: minX + leftSpan / 2,
+          z: cz,
+          halfW: leftSpan / 2,
+          halfD,
+        });
+      }
+      if (rightSpan > 1.4) {
+        boxes.push({
+          id: `${segId}-r`,
+          x: ENTRY_CORRIDOR.maxX + rightSpan / 2,
+          z: cz,
+          halfW: rightSpan / 2,
+          halfD,
+        });
+      }
+      continue;
     }
-    if (rightSpan > 1.4) {
-      pieces.push({
-        id: `${id}-r`,
-        x: ENTRY_CORRIDOR.maxX + rightSpan / 2,
-        z: cz,
-        halfW: rightSpan / 2,
-        halfD,
-      });
+
+    // Laisse libre l'accès et l'intérieur du Pavillon des Paris (x >= 39.2, z [147.5, 164.5])
+    if (cx + halfW > 39.2 && cz + halfD > 147.5 && cz - halfD < 164.5) {
+      continue;
     }
-    return pieces;
+
+    boxes.push({ id: segId, x: cx, z: cz, halfW, halfD });
   }
 
-  return [{ id, x: cx, z: cz, halfW, halfD }];
+  return boxes;
 }
 
 /** Barrières intérieures + extérieures de la piste (roues/blancs). */
@@ -196,8 +245,8 @@ export const TRACK_BARRIERS: ObstacleBox[] = (() => {
   for (let i = 0; i < n; i++) {
     const a = TRACK_POINTS[i];
     const b = TRACK_POINTS[(i + 1) % n];
-    boxes.push(...barrierForEdge(a.x, a.z, b.x, b.z, TRACK_HALF_WIDTH + 1.0, `track-bar-outer-${i}`));
-    boxes.push(...barrierForEdge(a.x, a.z, b.x, b.z, -(TRACK_HALF_WIDTH + 1.0), `track-bar-inner-${i}`));
+    boxes.push(...barrierForEdge(a.x, a.z, b.x, b.z, TRACK_HALF_WIDTH + 1.05, `track-bar-outer-${i}`));
+    boxes.push(...barrierForEdge(a.x, a.z, b.x, b.z, -(TRACK_HALF_WIDTH + 1.05), `track-bar-inner-${i}`));
   }
   return boxes;
 })();

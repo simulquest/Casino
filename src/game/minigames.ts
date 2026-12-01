@@ -1075,3 +1075,201 @@ export function evaluateRaceBet(pickedId: string, winnerId: string, bet: number)
       : `${winnerName} gagne la course. Votre pari sur ${runner?.name ?? pickedId} est perdu.`,
   };
 }
+
+// --- Baccarat « Diamant Céleste » (Salon Céleste · Mezzanine) ---
+
+export type BaccaratBetSide = 'player' | 'banker' | 'tie';
+
+export function baccaratCardPoints(card: PlayingCard): number {
+  if (card.rank === 'A') return 1;
+  if (card.rank === '10' || card.rank === 'V' || card.rank === 'D' || card.rank === 'R') return 0;
+  return card.value % 10;
+}
+
+export function baccaratHandScore(cards: PlayingCard[]): number {
+  let total = 0;
+  for (let i = 0; i < cards.length; i++) {
+    total += baccaratCardPoints(cards[i]);
+  }
+  return total % 10;
+}
+
+export interface BaccaratResult {
+  playerCards: PlayingCard[];
+  bankerCards: PlayingCard[];
+  playerScore: number;
+  bankerScore: number;
+  winner: BaccaratBetSide;
+  betSide: BaccaratBetSide;
+  payout: number;
+  status: 'win' | 'push' | 'lose';
+  message: string;
+}
+
+export function evaluateBaccarat(
+  playerCards: PlayingCard[],
+  bankerCards: PlayingCard[],
+  betSide: BaccaratBetSide,
+  bet: number,
+): BaccaratResult {
+  const wager = Math.max(0, Math.round(bet));
+  const playerScore = baccaratHandScore(playerCards);
+  const bankerScore = baccaratHandScore(bankerCards);
+  const winner: BaccaratBetSide =
+    playerScore > bankerScore ? 'player' : bankerScore > playerScore ? 'banker' : 'tie';
+
+  if (winner === 'tie') {
+    if (betSide === 'tie') {
+      const payout = Math.round(wager * 8);
+      return {
+        playerCards,
+        bankerCards,
+        playerScore,
+        bankerScore,
+        winner,
+        betSide,
+        payout,
+        status: 'win',
+        message: `Égalité parfaite (${playerScore}-${bankerScore}) ! Vous touchez ×8 (${payout} bonbons) !`,
+      };
+    }
+    return {
+      playerCards,
+      bankerCards,
+      playerScore,
+      bankerScore,
+      winner,
+      betSide,
+      payout: wager,
+      status: 'push',
+      message: `Égalité (${playerScore}-${bankerScore}) — votre mise est remboursée.`,
+    };
+  }
+
+  if (betSide === winner) {
+    const mult = winner === 'banker' ? 1.95 : 2;
+    const payout = Math.round(wager * mult);
+    return {
+      playerCards,
+      bankerCards,
+      playerScore,
+      bankerScore,
+      winner,
+      betSide,
+      payout,
+      status: 'win',
+      message: `${winner === 'player' ? 'Le Joueur' : 'La Banque'} l’emporte (${playerScore} vs ${bankerScore}) : +${payout} bonbons !`,
+    };
+  }
+
+  return {
+    playerCards,
+    bankerCards,
+    playerScore,
+    bankerScore,
+    winner,
+    betSide,
+    payout: 0,
+    status: 'lose',
+    message: `${winner === 'player' ? 'Le Joueur' : 'La Banque'} gagne (${playerScore} vs ${bankerScore})… retentez !`,
+  };
+}
+
+// --- Pince Dorée « Attrape-Bonbons » (Salon Néon · Mezzanine) ---
+
+export interface ClawCapsule {
+  id: string;
+  label: string;
+  multiplier: number;
+  center: number; // -0.8..0.8
+  width: number;
+  colorCss: string;
+}
+
+export const CLAW_CAPSULES: ClawCapsule[] = [
+  { id: 'c-mint', label: 'Bonbon Menthe', multiplier: 1.5, center: -0.68, width: 0.17, colorCss: '#34d399' },
+  { id: 'c-ruby', label: 'Sucre Rubis', multiplier: 2.5, center: -0.34, width: 0.14, colorCss: '#fb7185' },
+  { id: 'c-crown', label: 'Couronne Diamant', multiplier: 8, center: 0.0, width: 0.08, colorCss: '#fde047' },
+  { id: 'c-star', label: 'Étoile Saphir', multiplier: 4, center: 0.34, width: 0.11, colorCss: '#38bdf8' },
+  { id: 'c-amethyst', label: 'Gemme Améthyste', multiplier: 2, center: 0.68, width: 0.16, colorCss: '#c084fc' },
+];
+
+export interface ClawGrabResult {
+  capsule: ClawCapsule | null;
+  won: boolean;
+  payout: number;
+  message: string;
+}
+
+export function evaluateClawGrab(clawPos: number, bet: number): ClawGrabResult {
+  const wager = Math.max(0, Math.round(bet));
+  let matched: ClawCapsule | null = null;
+  let bestDelta = Infinity;
+  for (let i = 0; i < CLAW_CAPSULES.length; i++) {
+    const c = CLAW_CAPSULES[i];
+    const delta = Math.abs(clawPos - c.center);
+    if (delta <= c.width && delta < bestDelta) {
+      bestDelta = delta;
+      matched = c;
+    }
+  }
+  if (!matched) {
+    return {
+      capsule: null,
+      won: false,
+      payout: 0,
+      message: 'La pince a glissé entre deux capsules ! Visez juste au-dessus d’un bonbon.',
+    };
+  }
+  const payout = Math.max(wager + 1, Math.round(wager * matched.multiplier));
+  return {
+    capsule: matched,
+    won: true,
+    payout,
+    message: `${matched.label} attrapé (×${matched.multiplier}) ! +${payout} bonbons !`,
+  };
+}
+
+// --- Craps Impérial « Dés d’Or » (Foyer de l’Étage · Mezzanine) ---
+
+export type CrapsBetKind = 'pass' | 'field' | 'craps' | 'exactDouble';
+
+export const CRAPS_OPTIONS: Array<{ kind: CrapsBetKind; label: string; rule: string; multiplier: number }> = [
+  { kind: 'pass', label: 'Passe Royale', rule: 'Somme 7 ou 11', multiplier: 2.5 },
+  { kind: 'field', label: 'Champ Doré', rule: '2, 3, 4, 9, 10, 11 ou 12', multiplier: 2.1 },
+  { kind: 'craps', label: 'Craps Spécial', rule: 'Somme 2, 3 ou 12', multiplier: 5 },
+  { kind: 'exactDouble', label: 'Double Impérial', rule: 'Dés identiques', multiplier: 5.5 },
+];
+
+export interface CrapsRollResult {
+  die1: number;
+  die2: number;
+  sum: number;
+  won: boolean;
+  payout: number;
+  message: string;
+}
+
+export function evaluateCrapsRoll(die1: number, die2: number, kind: CrapsBetKind, bet: number): CrapsRollResult {
+  const wager = Math.max(0, Math.round(bet));
+  const sum = die1 + die2;
+  const opt = CRAPS_OPTIONS.find((o) => o.kind === kind)!;
+  let won = false;
+  if (kind === 'pass') won = sum === 7 || sum === 11;
+  else if (kind === 'field') won = sum === 2 || sum === 3 || sum === 4 || sum === 9 || sum === 10 || sum === 11 || sum === 12;
+  else if (kind === 'craps') won = sum === 2 || sum === 3 || sum === 12;
+  else if (kind === 'exactDouble') won = die1 === die2;
+
+  const payout = won ? Math.round(wager * opt.multiplier) : 0;
+  return {
+    die1,
+    die2,
+    sum,
+    won,
+    payout,
+    message: won
+      ? `Lancer ${die1} + ${die2} = ${sum} (${opt.label}) : +${payout} bonbons !`
+      : `Lancer ${die1} + ${die2} = ${sum} — la banque ramasse la table.`,
+  };
+}
+

@@ -12,6 +12,11 @@ import {
   resolveCircleObstacles,
 } from '../game/collision';
 import {
+  CameraRigState,
+  createCameraRigState,
+  stepSpringArmCamera,
+} from '../game/cameraSystem';
+import {
   BOOTHS,
   BoothConfig,
   GameScreenState,
@@ -21,26 +26,15 @@ import {
   PLAYER_RADIUS,
   PLAYER_SPAWN,
   WALKABLE_ZONES,
-  WALL_HEIGHT,
-  WORLD_MAX_X,
-  WORLD_MAX_Z,
-  WORLD_MIN_X,
-  WORLD_MIN_Z,
 } from '../game/config';
-import { CITY_MAIN_ZONE, GARAGE_BOUNDS, GARAGE_INTERACT_SPOT, isInsideInterior } from '../game/cityLayout';
+import { CITY_MAIN_ZONE, GARAGE_BOUNDS } from '../game/cityLayout';
 import { GarageCarConfig } from '../game/garage';
 import { MinimapSnapshot } from '../game/minimap';
-import {
-  MEZZANINE_DECK,
-  STAIRS,
-  MEZZ_CORRIDOR,
-  isOnMezzanineDeck,
-  MEZZANINE_FLOOR_Y,
-} from '../game/mezzanineLayout';
 import { NpcAgentState } from '../game/npcLogic';
 import { WorldPickupConfig, findNearestNpc } from '../game/pickups';
 import {
   DRIVE_ZONES,
+  computeTrackSplineProgress,
   isInCircuitRegion,
   isOnRaceTrack,
   GATE_RADIUS,
@@ -51,7 +45,6 @@ import {
   RACE_REWARDS,
   RACE_START_SPOT,
   RACE_TOTAL_LAPS,
-  TRACK_CUM_DIST,
   TRACK_LOOP_LENGTH,
   TRACK_POINTS,
   RaceRacerConfig,
@@ -216,6 +209,7 @@ export class CasinoEngine {
   private cameraYaw = 0;
   private cameraPitch = 0.72;
   private cameraDistance = 9.4;
+  private camRig: CameraRigState = createCameraRigState(PLAYER_SPAWN.x, 0, PLAYER_SPAWN.z);
   private isDraggingCamera = false;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -373,6 +367,7 @@ export class CasinoEngine {
 
     this.raceWorld = buildRaceWorld();
     this.scene.add(this.raceWorld.group);
+    this.spawnAmbientDemoRacers();
 
     this.boothsResult = buildCasinoBooths();
     this.scene.add(this.boothsResult.group);
@@ -422,9 +417,12 @@ export class CasinoEngine {
   }
 
   public setScreenState(state: GameScreenState): void {
+    const prev = this.screenState;
     this.screenState = state;
     if (state !== 'playing') {
       this.clearInputs();
+    } else if (prev === 'title') {
+      this.snapCameraRig(this.playerPos.x, this.playerPos.z);
     }
   }
 
@@ -520,6 +518,7 @@ export class CasinoEngine {
     this.cameraYaw = Math.PI / 2; // Chase camera behind the car looking West
     this.cameraPitch = 0.34;
     this.cameraDistance = 12.0;
+    this.snapCameraRig(sx, sz);
 
     if (this.lastNearGarage) {
       this.lastNearGarage = false;
@@ -570,6 +569,7 @@ export class CasinoEngine {
     this.cameraYaw = Math.PI; // Caméra derrière la voiture, regard vers le sud
     this.cameraPitch = 0.34;
     this.cameraDistance = 12.0;
+    this.snapCameraRig(sx, sz);
 
     this.confetti.burst(sx, 1.3, sz, 20);
     soundEngine.playTeleport();
@@ -642,6 +642,7 @@ export class CasinoEngine {
       this.playerYaw = -Math.PI / 2;
       this.cameraYaw = -Math.PI / 2 + Math.PI; // derrière la voiture
       this.cameraPitch = 0.34;
+      this.snapCameraRig(24, 179.4);
     }
 
     soundEngine.playClick();
@@ -656,6 +657,30 @@ export class CasinoEngine {
     this.raceAICars = [];
   }
 
+  /** Fait tourner 3 bolides de démonstration en continu sur le circuit hors course. */
+  private spawnAmbientDemoRacers(): void {
+    this.clearRaceAICars();
+    const startIndices = [1, 5, 9];
+    RACE_RACERS.forEach((cfg, i) => {
+      const idx = startIndices[i % startIndices.length];
+      const pt = TRACK_POINTS[idx];
+      const next = TRACK_POINTS[(idx + 1) % TRACK_POINTS.length];
+      const yaw = Math.atan2(next.x - pt.x, next.z - pt.z);
+      const handle = buildStandaloneCarMesh(cfg.style, cfg.colorHex);
+      handle.root.position.set(pt.x, getGroundYAt(pt.x, pt.z), pt.z);
+      handle.root.rotation.y = yaw;
+      handle.root.scale.setScalar(1.04);
+      this.scene.add(handle.root);
+      this.raceAICars.push({
+        config: cfg,
+        handle,
+        trackIdx: idx,
+        progressDist: 0,
+        speed: cfg.pace * 0.78,
+      });
+    });
+  }
+
   public resetRace(): void {
     this.raceStatus = 'idle';
     this.raceCountdown = 0;
@@ -667,28 +692,77 @@ export class CasinoEngine {
     this.raceStandings = [];
     this.raceWorld.setGateBeacon(null);
     this.raceWorld.setStartLights('off');
-    this.clearRaceAICars();
+    this.spawnAmbientDemoRacers();
     this.emitRaceHud(true);
   }
 
   private playerRaceProgressDist(): number {
-    // distance cumulée de la dernière porte franchie + fraction vers la suivante
-    const lastGate = (this.raceGateIdx + GATE_TRACK_IDX.length - 1) % GATE_TRACK_IDX.length;
-    const nextGate = this.raceGateIdx;
-    const lastIdx = GATE_TRACK_IDX[lastGate];
-    const nextIdx = GATE_TRACK_IDX[nextGate];
-    const lastCum = TRACK_CUM_DIST[lastIdx];
-    let nextCum = TRACK_CUM_DIST[nextIdx];
-    if (nextIdx <= lastIdx) nextCum = TRACK_LOOP_LENGTH; // passage par la ligne
-    const gate = TRACK_POINTS[lastIdx];
-    const dist = Math.hypot(this.playerPos.x - gate.x, this.playerPos.z - gate.z);
-    const segLen = Math.max(1, nextCum - lastCum);
-    const frac = Math.max(0, Math.min(1, 1 - dist / Math.max(1, GATE_RADIUS * 1.4)));
-    return (this.raceLap - 1) * TRACK_LOOP_LENGTH + lastCum + frac * segLen * 0.4;
+    const s = computeTrackSplineProgress(this.playerPos.x, this.playerPos.z);
+    let lapProg = s;
+    if (this.raceGateIdx === 1 && s > TRACK_LOOP_LENGTH * 0.75) {
+      lapProg = s - TRACK_LOOP_LENGTH;
+    } else if (this.raceGateIdx === 0 && s < TRACK_LOOP_LENGTH * 0.25) {
+      lapProg = TRACK_LOOP_LENGTH + s;
+    }
+    return (this.raceLap - 1) * TRACK_LOOP_LENGTH + lapProg;
+  }
+
+  private stepRaceAICars(dt: number, playerProgress: number, useRubberBand: boolean): void {
+    for (const ai of this.raceAICars) {
+      const target = TRACK_POINTS[(ai.trackIdx + 1) % TRACK_POINTS.length];
+      const cur = TRACK_POINTS[ai.trackIdx % TRACK_POINTS.length];
+      const dx = target.x - cur.x;
+      const dz = target.z - cur.z;
+      const segLen = Math.hypot(dx, dz) || 1;
+      const nextTarget = TRACK_POINTS[(ai.trackIdx + 2) % TRACK_POINTS.length];
+      const d2x = nextTarget.x - target.x;
+      const d2z = nextTarget.z - target.z;
+      const dot = (dx * d2x + dz * d2z) / (segLen * (Math.hypot(d2x, d2z) || 1));
+      const cornerFactor = 0.64 + 0.36 * Math.max(0, dot);
+      const rubber = useRubberBand
+        ? Math.max(0.86, Math.min(1.16, 1 + (playerProgress - ai.progressDist) * 0.02))
+        : 1.0;
+      const step = ai.speed * cornerFactor * rubber * dt;
+      ai.progressDist += step;
+
+      const targetDist = Math.hypot(target.x - ai.handle.root.position.x, target.z - ai.handle.root.position.z);
+      if (targetDist < 2.2) {
+        ai.trackIdx = (ai.trackIdx + 1) % TRACK_POINTS.length;
+      }
+      const dirX = (target.x - ai.handle.root.position.x) / (targetDist || 1);
+      const dirZ = (target.z - ai.handle.root.position.z) / (targetDist || 1);
+      const nx = ai.handle.root.position.x + dirX * step;
+      const nz = ai.handle.root.position.z + dirZ * step;
+      const desiredYaw = Math.atan2(dirX, dirZ);
+      let dyaw = desiredYaw - ai.handle.root.rotation.y;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      ai.handle.root.rotation.y += dyaw * Math.min(1, 7 * dt);
+      ai.handle.root.position.set(nx, getGroundYAt(nx, nz), nz);
+      for (const wheel of ai.handle.wheels) {
+        wheel.rotation.x += step / 0.34;
+      }
+
+      if (this.playerCar && this.isDrivingCar) {
+        const pdx = this.playerCar.x - nx;
+        const pdz = this.playerCar.z - nz;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.001 && pd < 2.7) {
+          const push = (2.7 - pd) * 0.55;
+          this.playerCar.x += (pdx / pd) * push;
+          this.playerCar.z += (pdz / pd) * push;
+          this.playerCar.speed *= 0.9;
+        }
+      }
+    }
   }
 
   private updateRace(dt: number): void {
-    if (this.raceStatus === 'idle') return;
+    if (this.raceStatus === 'idle') {
+      // Bolides de démonstration en mouvement permanent pour animer la piste
+      this.stepRaceAICars(dt, 0, false);
+      return;
+    }
 
     if (this.raceStatus === 'countdown') {
       const before = Math.ceil(this.raceCountdown);
@@ -714,62 +788,11 @@ export class CasinoEngine {
     this.raceTime += dt;
     this.raceWorld.setStartLights(this.raceTime < 2.5 ? 'green' : 'off');
 
-    // --- IA : progression le long de la boucle ---
     const playerProgress = this.playerRaceProgressDist();
-    for (const ai of this.raceAICars) {
-      const target = TRACK_POINTS[(ai.trackIdx + 1) % TRACK_POINTS.length];
-      const cur = TRACK_POINTS[ai.trackIdx % TRACK_POINTS.length];
-      const dx = target.x - cur.x;
-      const dz = target.z - cur.z;
-      const segLen = Math.hypot(dx, dz) || 1;
-      // Ralentissement dans les virages (angle entre segments)
-      const nextTarget = TRACK_POINTS[(ai.trackIdx + 2) % TRACK_POINTS.length];
-      const d2x = nextTarget.x - target.x;
-      const d2z = nextTarget.z - target.z;
-      const dot = (dx * d2x + dz * d2z) / (segLen * (Math.hypot(d2x, d2z) || 1));
-      const cornerFactor = 0.62 + 0.38 * Math.max(0, dot);
-      // Élastique : rattrape si loin derrière le joueur, lève le pied si loin devant
-      const diff = playerProgress - ai.progressDist;
-      const rubber = Math.max(0.86, Math.min(1.16, 1 + diff * 0.02));
-      const step = ai.speed * cornerFactor * rubber * dt;
-      ai.progressDist += step;
-
-      // Avance vers le point suivant
-      const targetDist = Math.hypot(target.x - ai.handle.root.position.x, target.z - ai.handle.root.position.z);
-      if (targetDist < 2.2) {
-        ai.trackIdx = (ai.trackIdx + 1) % TRACK_POINTS.length;
-      }
-      const dirX = (target.x - ai.handle.root.position.x) / (targetDist || 1);
-      const dirZ = (target.z - ai.handle.root.position.z) / (targetDist || 1);
-      const nx = ai.handle.root.position.x + dirX * step;
-      const nz = ai.handle.root.position.z + dirZ * step;
-      const desiredYaw = Math.atan2(dirX, dirZ);
-      let dyaw = desiredYaw - ai.handle.root.rotation.y;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-      ai.handle.root.rotation.y += dyaw * Math.min(1, 7 * dt);
-      ai.handle.root.position.set(nx, getGroundYAt(nx, nz), nz);
-      for (const wheel of ai.handle.wheels) {
-        wheel.rotation.x += (step / 0.34);
-      }
-
-      // Évitement doux avec la voiture du joueur
-      if (this.playerCar && this.raceStatus === 'racing') {
-        const pdx = this.playerCar.x - nx;
-        const pdz = this.playerCar.z - nz;
-        const pd = Math.hypot(pdx, pdz);
-        if (pd > 0.001 && pd < 2.7) {
-          const push = (2.7 - pd) * 0.55;
-          this.playerCar.x += (pdx / pd) * push;
-          this.playerCar.z += (pdz / pd) * push;
-          this.playerCar.speed *= 0.9;
-        }
-      }
-    }
+    this.stepRaceAICars(dt, playerProgress, true);
 
     if (this.raceStatus !== 'racing') {
       if (this.raceStatus === 'finished') {
-        // Les résultats restent affichés quelques secondes, puis la course se réinitialise
         this.raceFinishTimer -= dt;
         if (this.raceFinishTimer <= 0) {
           this.resetRace();
@@ -914,6 +937,7 @@ export class CasinoEngine {
     this.playerPos.z = z;
     const ground = getGroundYAt(x, z);
     this.player.root.position.set(x, ground, z);
+    this.snapCameraRig(x, z);
     this.emitMinimapSnapshot();
   }
 
@@ -930,6 +954,7 @@ export class CasinoEngine {
     this.playerPos.z = z;
     this.playerYaw = this.playerCar.yaw;
     this.cameraYaw = Math.PI / 2;
+    this.snapCameraRig(x, z);
     this.emitMinimapSnapshot();
   }
 
@@ -1012,10 +1037,10 @@ export class CasinoEngine {
       this.playerYaw = Math.PI; // Face north toward the Foyer & salons
       this.cameraYaw = 0;
     } else if (zoneId === 'circuit') {
-      tx = 0;
-      tz = 127.0;
-      this.playerYaw = 0; // Face south toward the Circuit Vitesse Bonbon
-      this.cameraYaw = 0; // Caméra au sud (évite la Tour de l'Horloge)
+      tx = -3.4;
+      tz = 126.4;
+      this.playerYaw = Math.PI * 0.45; // À côté de la monoplace prêtée, tourné vers elle & le circuit
+      this.cameraYaw = -Math.PI * 0.65;
     } else {
       const zone = WALKABLE_ZONES.find((z) => z.id === zoneId && !z.id.startsWith('corridor'));
       if (!zone) return false;
@@ -1059,21 +1084,7 @@ export class CasinoEngine {
       this.cameraPitch = 0.72;
       this.cameraDistance = 9.4;
     }
-    const hd = Math.cos(this.cameraPitch) * this.cameraDistance;
-    const vd = Math.sin(this.cameraPitch) * this.cameraDistance;
-    const tpOnDeck = isOnMezzanineDeck(safe.x, safe.z);
-    const snapCam = this.clampCameraToPalace(
-      safe.x + Math.sin(this.cameraYaw) * hd,
-      tpOnDeck
-        ? MEZZANINE_FLOOR_Y + 1.25 + vd * 0.9
-        : outdoors
-          ? 1.3 + vd * 1.1
-          : Math.min(WALL_HEIGHT - 0.65, 1.1 + vd),
-      safe.z + Math.cos(this.cameraYaw) * hd,
-    );
-    this.camera.position.set(snapCam.x, snapCam.y, snapCam.z);
-    _camLookCurrent.set(safe.x, tpOnDeck ? MEZZANINE_FLOOR_Y + 1.05 : outdoors ? 2.0 : 1.05, safe.z);
-    this.camera.lookAt(_camLookCurrent);
+    this.snapCameraRig(safe.x, safe.z);
 
     this.confetti.burst(safe.x, gy + 1.4, safe.z, 26);
     soundEngine.playTeleport();
@@ -1086,6 +1097,28 @@ export class CasinoEngine {
     this.emitMinimapSnapshot();
     this.renderer.render(this.scene, this.camera);
     return true;
+  }
+
+  private snapCameraRig(x: number, z: number): void {
+    const gy = getGroundYAt(x, z);
+    const isOutdoors = z > 37.0;
+    this.camRig = createCameraRigState(x, gy, z);
+    const out = stepSpringArmCamera(this.camRig, {
+      playerX: x,
+      playerZ: z,
+      groundY: gy,
+      camGroundY: getGroundYAt,
+      cameraYaw: this.cameraYaw,
+      cameraPitch: this.cameraPitch,
+      desiredDistance: this.cameraDistance,
+      isDriving: this.isDrivingCar,
+      isOutdoors,
+      blockers: CAMERA_BLOCKERS,
+      dt: 0.05,
+    });
+    this.camera.position.set(out.camX, out.camY, out.camZ);
+    _camLookCurrent.set(out.focusX, out.focusY, out.focusZ);
+    this.camera.lookAt(_camLookCurrent);
   }
 
   public triggerWinConfetti(boothId?: MiniGameId): void {
@@ -1140,6 +1173,7 @@ export class CasinoEngine {
     this.cameraPitch = 0.72;
     this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.player.root.rotation.y = this.playerYaw;
+    this.snapCameraRig(this.playerPos.x, this.playerPos.z);
     const roomLabel = getRoomLabelAt(this.playerPos);
     if (roomLabel !== this.lastRoomLabel) {
       this.lastRoomLabel = roomLabel;
@@ -1407,149 +1441,6 @@ export class CasinoEngine {
     if (this.keysHeld.has('KeyA') || this.keysHeld.has('KeyQ') || this.keysHeld.has('ArrowLeft')) x -= 1;
     if (this.keysHeld.has('KeyD') || this.keysHeld.has('ArrowRight')) x += 1;
     return { x, y };
-  }
-
-  private clampCameraToPalace(rawCamX: number, rawCamY: number, rawCamZ: number): { x: number; y: number; z: number } {
-    const px = this.playerPos.x;
-    const pz = this.playerPos.z;
-
-    // Étage Mezzanine — plateau surélevé
-    if (isOnMezzanineDeck(px, pz)) {
-      const cx = THREE.MathUtils.clamp(rawCamX, MEZZANINE_DECK.minX + 1.1, MEZZANINE_DECK.maxX - 1.0);
-      const cz = THREE.MathUtils.clamp(rawCamZ, MEZZANINE_DECK.minZ + 1.0, MEZZANINE_DECK.maxZ - 1.0);
-      const cy = THREE.MathUtils.clamp(
-        Math.max(rawCamY, MEZZANINE_FLOOR_Y + 1.5),
-        MEZZANINE_FLOOR_Y + 1.35,
-        8.75,
-      );
-      return { x: cx, y: cy, z: cz };
-    }
-
-    // Galerie Montante & Grand Escalier (couloir étroit montant)
-    if (px >= MEZZ_CORRIDOR.minX - 0.3 && px <= STAIRS.maxX + 0.3 && Math.abs(pz) <= 4.6 && pz <= 37.0) {
-      const cx = THREE.MathUtils.clamp(rawCamX, MEZZ_CORRIDOR.minX + 0.8, STAIRS.maxX - 0.5);
-      const cz = THREE.MathUtils.clamp(rawCamZ, -3.5, 3.5);
-      const ground = getGroundYAt(px, pz);
-      const cy = THREE.MathUtils.clamp(rawCamY, ground + 0.9, ground + 3.9);
-      return { x: cx, y: cy, z: cz };
-    }
-
-    // Outside in Candy City: free twilight camera above ground, keeping clear of Casino facade & Garage roof
-    if (pz > 37.0) {
-      // Circuit Vitesse Bonbon (au sud de Candy City)
-      if (pz > 122.8) {
-        const cx = THREE.MathUtils.clamp(rawCamX, -51.0, 51.0);
-        const cz = THREE.MathUtils.clamp(rawCamZ, 124.6, 187.0);
-        const cy = Math.max(2.4, rawCamY);
-        return { x: cx, y: cy, z: cz };
-      }
-
-      let cx = THREE.MathUtils.clamp(rawCamX, -82, 82);
-      let cz = THREE.MathUtils.clamp(rawCamZ, 34, 132);
-      let cy = Math.max(2.4, rawCamY);
-
-      // Intérieurs visitables (Pâtisserie, Cinéma, Banque, Hôtel) : caméra basse confinée
-      const interior = isInsideInterior({ x: px, z: pz });
-      if (interior) {
-        cx = THREE.MathUtils.clamp(cx, interior.minX + 0.9, interior.maxX - 0.9);
-        cz = THREE.MathUtils.clamp(cz, interior.minZ + 0.9, interior.maxZ - 0.9);
-        cy = Math.min(cy, 3.0);
-        return { x: cx, y: cy, z: cz };
-      }
-
-      // Keep camera line-of-sight clear inside walk-in Garage Candy Motors
-      if (px >= GARAGE_BOUNDS.minX - 0.5 && px <= GARAGE_BOUNDS.maxX + 0.5 && pz >= 38.0 && pz <= GARAGE_BOUNDS.maxZ + 0.2) {
-        cy = Math.min(cy, 3.6);
-        cz = THREE.MathUtils.clamp(cz, 39.2, 54.0);
-        if (cz > 48.2) {
-          cx = THREE.MathUtils.clamp(cx, GARAGE_BOUNDS.doorMinX + 0.8, GARAGE_BOUNDS.doorMaxX - 0.8);
-        } else {
-          cx = THREE.MathUtils.clamp(cx, GARAGE_BOUNDS.minX + 1.0, GARAGE_BOUNDS.maxX - 1.0);
-        }
-        return { x: cx, y: cy, z: cz };
-      }
-
-      // Prevent outdoor camera from clipping behind/inside the Garage building & doorway header
-      if (pz > GARAGE_BOUNDS.maxZ + 0.2 && cx >= 45.0 && cx <= 63.0 && cz >= 37.5 && cz <= 49.5) {
-        cz = 49.5;
-      }
-
-      if (pz > 43.5 && cz < 41.8 && Math.abs(cx) < 43) {
-        cz = 41.8;
-      } else if (pz > 38.5 && cz < 38.4 && Math.abs(cx) < 43) {
-        if (Math.abs(px) > 3.8) {
-          cz = 38.4;
-        } else {
-          cx = THREE.MathUtils.clamp(cx, -3.4, 3.4);
-        }
-      }
-      return { x: cx, y: cy, z: cz };
-    }
-
-    const camMargin = 1.15;
-    let cx = THREE.MathUtils.clamp(rawCamX, WORLD_MIN_X + camMargin, WORLD_MAX_X - camMargin);
-    let cz = THREE.MathUtils.clamp(rawCamZ, WORLD_MIN_Z + camMargin, WORLD_MAX_Z + 12);
-    let cy = Math.min(WALL_HEIGHT - 0.65, rawCamY);
-
-    // 1. Keep camera clear of horizontal corridors (West/East: z in [-4, 4])
-    const inHorizCorridor =
-      (Math.abs(px) > 10.6 && Math.abs(px) < 25.4 && Math.abs(pz) < 4.2) ||
-      (Math.abs(cx) > 11.2 && Math.abs(cx) < 24.8 && Math.abs(cz) < 4.4);
-    if (inHorizCorridor) {
-      cy = Math.min(cy, 4.55);
-      cz = THREE.MathUtils.clamp(cz, -3.1, 3.1);
-      if (Math.hypot(cx - px, cz - pz) < 3.8) {
-        const sign = Math.abs(cx - px) > 0.25 ? Math.sign(cx - px) : -Math.sign(px || 1);
-        cx = px + sign * 4.1;
-      }
-    }
-
-    // 2. Keep camera clear of vertical corridors (axis x = 0, x = -32, x = 32)
-    const verticalCorridors = [
-      { axisX: 0, minZ: -23.8, maxZ: -10.2 },
-      { axisX: 0, minZ: -47.8, maxZ: -36.2 },
-      { axisX: 0, minZ: 10.2, maxZ: 23.8 },
-      { axisX: -32, minZ: -21.8, maxZ: -10.2 },
-      { axisX: -32, minZ: 10.2, maxZ: 21.8 },
-      { axisX: 32, minZ: -21.8, maxZ: -10.2 },
-      { axisX: 32, minZ: 10.2, maxZ: 21.8 },
-    ];
-    for (const vc of verticalCorridors) {
-      const pNear = Math.abs(px - vc.axisX) < 4.2 && pz > vc.minZ - 1.0 && pz < vc.maxZ + 1.0;
-      const cNear = Math.abs(cx - vc.axisX) < 4.4 && cz > vc.minZ - 0.5 && cz < vc.maxZ + 0.5;
-      if (pNear || cNear) {
-        cy = Math.min(cy, 4.55);
-        cx = THREE.MathUtils.clamp(cx, vc.axisX - 3.1, vc.axisX + 3.1);
-        if (Math.hypot(cx - px, cz - pz) < 3.8) {
-          const sign = Math.abs(cz - pz) > 0.25 ? Math.sign(cz - pz) : 1;
-          cz = pz + sign * 4.1;
-        }
-      }
-    }
-
-    // 3. Keep camera inside the player's current salon when off doorway axes
-    for (const zone of WALKABLE_ZONES) {
-      if (zone.id.startsWith('corridor')) continue;
-      if (px >= zone.minX && px <= zone.maxX && pz >= zone.minZ && pz <= zone.maxZ) {
-        const onHorizDoorAxis = Math.abs(pz) <= 3.3 && (zone.id === 'central' || zone.id === 'west' || zone.id === 'east');
-        const onCenterVertAxis = Math.abs(px) <= 3.3 && (zone.id === 'central' || zone.id === 'north' || zone.id === 'far-north' || zone.id === 'south');
-        const onWestVertAxis = Math.abs(px + 32) <= 3.3 && (zone.id === 'west' || zone.id === 'nw' || zone.id === 'sw');
-        const onEastVertAxis = Math.abs(px - 32) <= 3.3 && (zone.id === 'east' || zone.id === 'ne' || zone.id === 'se');
-
-        if (!onHorizDoorAxis) {
-          cx = THREE.MathUtils.clamp(cx, zone.minX + camMargin, zone.maxX - camMargin);
-        }
-        if (!onCenterVertAxis && !onWestVertAxis && !onEastVertAxis) {
-          cz = THREE.MathUtils.clamp(cz, zone.minZ + camMargin, zone.maxZ - camMargin);
-        } else if (zone.id === 'south' && pz > 31 && Math.abs(px) <= 3.6) {
-          // Allow camera to look smoothly out the south exit doorway
-          cz = Math.min(cz, 43.0);
-        }
-        break;
-      }
-    }
-
-    return { x: cx, y: cy, z: cz };
   }
 
   private stepSimulation(dt: number): void {
@@ -1955,102 +1846,27 @@ export class CasinoEngine {
     const targetHemiInt = this.isSoftwareGl ? 1.38 : isOutdoors ? 1.42 : 1.0;
     this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, targetHemiInt, envDamp);
 
-    this.keyLight.target.position.set(this.playerPos.x, 0, this.playerPos.z);
+    this.keyLight.target.position.set(this.playerPos.x, getGroundYAt(this.playerPos.x, this.playerPos.z), this.playerPos.z);
     this.keyLight.position.set(this.playerPos.x + 14, isOutdoors ? 24 : 18, this.playerPos.z + 12);
     this.keyLight.target.updateMatrixWorld();
 
-    const horizDist = Math.cos(this.cameraPitch) * this.cameraDistance;
-    const vertDist = Math.sin(this.cameraPitch) * this.cameraDistance;
+    const camOut = stepSpringArmCamera(this.camRig, {
+      playerX: this.playerPos.x,
+      playerZ: this.playerPos.z,
+      groundY: getGroundYAt(this.playerPos.x, this.playerPos.z),
+      camGroundY: getGroundYAt,
+      cameraYaw: this.cameraYaw,
+      cameraPitch: this.cameraPitch,
+      desiredDistance: this.cameraDistance,
+      isDriving: this.isDrivingCar,
+      isOutdoors,
+      blockers: CAMERA_BLOCKERS,
+      dt,
+    });
 
-    const onDeck = isOnMezzanineDeck(this.playerPos.x, this.playerPos.z);
-    const headY = onDeck
-      ? MEZZANINE_FLOOR_Y + 1.5
-      : isOutdoors
-        ? 1.9
-        : getGroundYAt(this.playerPos.x, this.playerPos.z) + 1.5;
-    const desiredX = this.playerPos.x + Math.sin(this.cameraYaw) * horizDist;
-    const desiredY = onDeck
-      ? MEZZANINE_FLOOR_Y + 1.25 + vertDist * 0.9
-      : isOutdoors
-        ? 1.3 + vertDist * 1.1
-        : Math.min(WALL_HEIGHT - 0.65, 1.1 + vertDist);
-    const desiredZ = this.playerPos.z + Math.cos(this.cameraYaw) * horizDist;
-    // 1) Raycast anti-murs : la caméra se rapproche du joueur au lieu de traverser
-    const unobstructed = this.resolveCameraObstruction(
-      this.playerPos.x,
-      headY,
-      this.playerPos.z,
-      desiredX,
-      desiredY,
-      desiredZ,
-    );
-    // 2) Garde-fous de carte (limites du monde, deck, circuit...)
-    const clamped = this.clampCameraToPalace(unobstructed.x, unobstructed.y, unobstructed.z);
-
-    _camDesired.set(clamped.x, clamped.y, clamped.z);
-    _camTargetDesired.set(
-      this.playerPos.x,
-      onDeck ? MEZZANINE_FLOOR_Y + 1.05 : isOutdoors ? 2.0 : 1.05,
-      this.playerPos.z,
-    );
-
-    const camDamp = 1 - Math.exp(-9.5 * dt);
-    this.camera.position.lerp(_camDesired, camDamp);
-    _camLookCurrent.lerp(_camTargetDesired, camDamp);
+    this.camera.position.set(camOut.camX, camOut.camY, camOut.camZ);
+    _camLookCurrent.set(camOut.focusX, camOut.focusY, camOut.focusZ);
     this.camera.lookAt(_camLookCurrent);
-  }
-
-  /**
-   * Retracte la caméra le long du segment joueur→position désirée dès qu'un mur
-   * bloque la ligne de vue (échantillonnage sur les AABB de hauteur connue).
-   */
-  private resolveCameraObstruction(
-    px: number,
-    py: number,
-    pz: number,
-    camX: number,
-    camY: number,
-    camZ: number,
-  ): { x: number; y: number; z: number } {
-    const samples = 16;
-    const margin = 0.32;
-    const minDistance = 2.05;
-    const totalDist = Math.hypot(camX - px, camZ - pz);
-    let allowedT = 1;
-    for (let i = 1; i <= samples; i++) {
-      const t = i / samples;
-      const sx = px + (camX - px) * t;
-      const sy = py + (camY - py) * t;
-      const sz = pz + (camZ - pz) * t;
-      let blocked = false;
-      for (let b = 0; b < CAMERA_BLOCKERS.length; b++) {
-        const box = CAMERA_BLOCKERS[b];
-        if (sy < box.y0 + 0.15 || sy > box.y0 + box.h) continue;
-        if (
-          sx > box.x - box.halfW - margin &&
-          sx < box.x + box.halfW + margin &&
-          sz > box.z - box.halfD - margin &&
-          sz < box.z + box.halfD + margin
-        ) {
-          blocked = true;
-          break;
-        }
-      }
-      if (blocked) {
-        // Se rabat sur l'échantillon libre précédent, légèrement vers le joueur
-        allowedT = Math.max((i - 1) / samples, totalDist > 0.1 ? minDistance / totalDist : 0);
-        allowedT = Math.max(0.04, allowedT - 0.04);
-        break;
-      }
-    }
-    if (allowedT >= 1) {
-      return { x: camX, y: camY, z: camZ };
-    }
-    return {
-      x: px + (camX - px) * allowedT,
-      y: py + (camY - py) * allowedT,
-      z: pz + (camZ - pz) * allowedT,
-    };
   }
 
   private afterDraw(cb: () => void): void {

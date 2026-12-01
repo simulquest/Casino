@@ -78,13 +78,16 @@ export const CASINO_WAYPOINTS: WaypointNode[] = [
 
   // 11. Étage Mezzanine (Foyer, Salon Céleste & Salon Néon)
   { id: 'mz-foyer', x: 70.0, z: -1.5, neighbors: ['mz-foyer-east', 'mz-celeste-south', 'mz-neon-south'], pauseChance: 0.5 },
-  { id: 'mz-foyer-east', x: 80.5, z: -3.0, neighbors: ['mz-foyer'], pauseChance: 0.55 },
+  { id: 'mz-foyer-east', x: 80.5, z: -3.0, neighbors: ['mz-foyer', 'mz-neon-south'], pauseChance: 0.55 },
   { id: 'mz-vip', x: 74.8, z: 3.3, neighbors: ['mz-foyer'], pauseChance: 0.75 },
-  { id: 'mz-celeste-south', x: 65.0, z: -14.0, neighbors: ['mz-foyer', 'mz-celeste-deep', 'mz-bridge'], pauseChance: 0.4 },
-  { id: 'mz-celeste-deep', x: 65.0, z: -46.0, neighbors: ['mz-celeste-south'], pauseChance: 0.6 },
-  { id: 'mz-bridge', x: 72.5, z: -28.0, neighbors: ['mz-celeste-south', 'mz-neon-center'], pauseChance: 0.15 },
-  { id: 'mz-neon-center', x: 80.5, z: -28.0, neighbors: ['mz-bridge', 'mz-neon-south'], pauseChance: 0.5 },
-  { id: 'mz-neon-south', x: 80.5, z: -13.0, neighbors: ['mz-foyer', 'mz-neon-center'], pauseChance: 0.4 },
+  { id: 'mz-celeste-south', x: 65.0, z: -12.5, neighbors: ['mz-foyer', 'mz-celeste-mid', 'mz-bridge'], pauseChance: 0.4 },
+  { id: 'mz-celeste-mid', x: 65.0, z: -38.5, neighbors: ['mz-celeste-south', 'mz-celeste-deep', 'mz-bridge'], pauseChance: 0.45 },
+  { id: 'mz-celeste-deep', x: 65.0, z: -45.5, neighbors: ['mz-celeste-mid'], pauseChance: 0.6 },
+  { id: 'mz-bridge', x: 72.5, z: -28.0, neighbors: ['mz-celeste-south', 'mz-celeste-mid', 'mz-neon-center'], pauseChance: 0.15 },
+  { id: 'mz-neon-center', x: 80.5, z: -24.5, neighbors: ['mz-bridge', 'mz-neon-south', 'mz-neon-dance'], pauseChance: 0.45 },
+  { id: 'mz-neon-south', x: 80.5, z: -13.0, neighbors: ['mz-foyer', 'mz-foyer-east', 'mz-neon-center'], pauseChance: 0.4 },
+  { id: 'mz-neon-dance', x: 80.5, z: -39.5, neighbors: ['mz-neon-center', 'mz-neon-stage'], pauseChance: 0.5 },
+  { id: 'mz-neon-stage', x: 80.5, z: -53.5, neighbors: ['mz-neon-dance'], pauseChance: 0.65 },
 
   // 12. Intérieurs de Candy City (Pâtisserie, Banque, Cinéma, Hôtel)
   { id: 'bk-front', x: -19.6, z: 78.0, neighbors: ['bk-back'], pauseChance: 0.55 },
@@ -149,6 +152,9 @@ export const NPC_SEEDS: NpcSeed[] = [
   { id: 'npc-19', name: 'Comte Réception', suitColor: 0x701a75, accentColor: 0xfacc15, hatColor: 0x4a044e, startNodeId: 'ht-desk', speed: 1.8 },
   { id: 'npc-20', name: 'Maître Pari', suitColor: 0x7c2d12, accentColor: 0xfb923c, hatColor: 0x431407, startNodeId: 'pb-hall', speed: 1.9 },
   { id: 'npc-21', name: 'Maître VIP', suitColor: 0x0c4a6e, accentColor: 0x7dd3fc, hatColor: 0x082f49, startNodeId: 'mz-vip', speed: 1.75 },
+  { id: 'npc-22', name: 'Lady Néon', suitColor: 0x701a75, accentColor: 0x34d399, hatColor: 0x4a044e, startNodeId: 'mz-neon-dance', speed: 2.25 },
+  { id: 'npc-23', name: 'Maestro Céleste', suitColor: 0x1e3a8a, accentColor: 0xfde047, hatColor: 0x0f172a, startNodeId: 'mz-celeste-mid', speed: 2.1 },
+  { id: 'npc-24', name: 'DJ Bonbon', suitColor: 0x111827, accentColor: 0xec4899, hatColor: 0x312e81, startNodeId: 'mz-neon-stage', speed: 2.0 },
 ];
 
 const WAYPOINT_MAP = new Map<string, WaypointNode>(CASINO_WAYPOINTS.map((w) => [w.id, w]));

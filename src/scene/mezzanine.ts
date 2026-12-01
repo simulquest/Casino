@@ -324,32 +324,54 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     animated.push({ obj: chand, kind: 'bob', baseY: 7.35, speed: 0.9, phase: cx + cz });
   }
 
-  // --- 4. Foyer : canapé, bar, table basse, plantes ---
+  // --- 4. Foyer : Fontaine de Cristal, Bar VIP, Lounge, Piano sur estrade & Enseignes ---
+  const emeraldNeonMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x6ee7b7, emissive: 0x10b981, emissiveIntensity: 1.5, roughness: 0.2 }),
+  );
+  const velvetRedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9f1239, roughness: 0.85, flatShading: true }));
+  const waterGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x06b6d4, emissiveIntensity: 0.9, roughness: 0.15, transparent: true, opacity: 0.85 }),
+  );
+
+  // Canapé Ouest (mezz-foyer-sofa)
   const sofaBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.5, 1.15)), sofaMat);
   sofaBase.position.set(62.5, MEZZANINE_FLOOR_Y + 0.32, 2.9);
   group.add(sofaBase);
   const sofaBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.85, 0.3)), sofaMat);
   sofaBack.position.set(62.5, MEZZANINE_FLOOR_Y + 0.82, 3.45);
   group.add(sofaBack);
-  const sofaTable = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 0.12, 1.5)), woodMat);
-  sofaTable.position.set(66.5, MEZZANINE_FLOOR_Y + 0.48, -4.8);
-  group.add(sofaTable);
-  for (const [lx, lz] of [
-    [65.7, -4.8],
-    [67.3, -4.8],
-  ] as Array<[number, number]>) {
-    const chair = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.28, 0.5, 10)), sofaMat);
-    chair.position.set(lx, MEZZANINE_FLOOR_Y + 0.32, lz);
-    group.add(chair);
-  }
 
-  // Bar du foyer
+  // Fontaine de Cristal Sucrée au centre-nord du Foyer (mezz-foyer-fountain x=70, z=-6.2)
+  const fountainGroup = new THREE.Group();
+  fountainGroup.position.set(70.0, MEZZANINE_FLOOR_Y, -6.2);
+  const fRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.02, 1.12, 0.42, 16)), marbleMat);
+  fRim.position.y = 0.21;
+  fountainGroup.add(fRim);
+  const fPool = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.84, 0.84, 0.1, 16)), waterGlowMat);
+  fPool.position.y = 0.42;
+  fountainGroup.add(fPool);
+  const fPillar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.22, 0.32, 1.05, 12)), goldMat);
+  fPillar.position.y = 0.85;
+  fountainGroup.add(fPillar);
+  const fUpperBowl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.56, 0.24, 0.22, 14)), marbleMat);
+  fUpperBowl.position.y = 1.32;
+  fountainGroup.add(fUpperBowl);
+  const fCrystal = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.34, 0)), neonCyanMat);
+  fCrystal.position.y = 1.92;
+  fountainGroup.add(fCrystal);
+  animated.push({ obj: fCrystal, kind: 'spin', baseY: 1.92, speed: 1.5, phase: 0.4 });
+  group.add(fountainGroup);
+
+  // Bar du foyer (mezz-foyer-bar) + enseigne néon
   const barBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.4, 1.15, 1.3)), woodMat);
   barBody.position.set(79.5, MEZZANINE_FLOOR_Y + 0.6, 2.7);
   group.add(barBody);
   const barTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.7, 0.14, 1.5)), goldMat);
   barTop.position.set(79.5, MEZZANINE_FLOOR_Y + 1.22, 2.7);
   group.add(barTop);
+  const barRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.6, 0.08, 0.08)), neonPinkMat);
+  barRail.position.set(79.5, MEZZANINE_FLOOR_Y + 1.12, 1.96);
+  group.add(barRail);
   const barBackShelf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.2, 0.12, 0.5)), woodMat);
   barBackShelf.position.set(79.5, MEZZANINE_FLOOR_Y + 2.3, 3.55);
   group.add(barBackShelf);
@@ -364,11 +386,42 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     stool.position.set(78.0 + i * 1.5, MEZZANINE_FLOOR_Y + 0.38, 1.6);
     group.add(stool);
   }
+  const barSignTex = trackTex(createSignTexture('BAR ROYAL VIP', 'COCKTAILS & ÉLIXIRS', '#1f0718', '#f9a8d4'));
+  const barSignMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: barSignTex, emissiveMap: barSignTex, emissive: 0xffffff, emissiveIntensity: 0.78, roughness: 0.3 }),
+  );
+  const barSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.8, 1.05)), barSignMat);
+  barSign.position.set(79.5, MEZZANINE_FLOOR_Y + 3.25, 3.52);
+  barSign.rotation.y = Math.PI;
+  group.add(barSign);
+
+  // Portiques d'entrée vers Salon Céleste (x=65, z=-9.6) & Salon Néon (x=80.5, z=-9.6)
+  for (const [ax, title, sub, col] of [
+    [65.0, 'SALON CÉLESTE', 'BACCARAT · BATAILLE · ARCADE', '#67e8f9'],
+    [80.5, 'SALON NÉON', 'CLUB DJ · POKER · PINCE DORÉE', '#f472b6'],
+  ] as Array<[number, string, string, string]>) {
+    for (const s of [-2.8, 2.8]) {
+      const colPillar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 3.6, 10)), goldMat);
+      colPillar.position.set(ax + s, MEZZANINE_FLOOR_Y + 1.8, -9.6);
+      group.add(colPillar);
+    }
+    const headerTex = trackTex(createSignTexture(title, sub, '#12071d', col));
+    const headerMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: headerTex, emissiveMap: headerTex, emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.28 }),
+    );
+    const header = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.8, 1.0, 0.24)), darkTrimMat);
+    header.position.set(ax, MEZZANINE_FLOOR_Y + 3.7, -9.6);
+    group.add(header);
+    const face = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.5, 0.9)), headerMat);
+    face.position.set(ax, MEZZANINE_FLOOR_Y + 3.7, -9.46);
+    group.add(face);
+  }
 
   // Plantes décoratives
   const plantPotGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.38, 0.5, 8));
   const plantGeo = trackGeo(new THREE.ConeGeometry(0.42, 0.9, 7));
   const plantMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true }));
+  const potMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.7 }));
   for (const [px, pz] of [
     [59.4, -8.4],
     [86.6, -8.4],
@@ -376,7 +429,7 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     [86.6, -56.0],
     [74.2, 2.9],
   ] as Array<[number, number]>) {
-    const pot = new THREE.Mesh(plantPotGeo, trackMat(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.7 })));
+    const pot = new THREE.Mesh(plantPotGeo, potMat);
     pot.position.set(px, MEZZANINE_FLOOR_Y + 0.28, pz);
     group.add(pot);
     const plant = new THREE.Mesh(plantGeo, plantMat);
@@ -384,43 +437,158 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     group.add(plant);
   }
 
+  // --- 5. Salon Céleste : Planétarium Astrolabe, Étoiles, Médaillons, Vitrine Trophées & Banquette ---
+  const planetarium = new THREE.Group();
+  planetarium.position.set(65.0, MEZZANINE_FLOOR_Y + 4.15, -35.0);
+  const pRing1 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.75, 0.065, 10, 36)), goldMat);
+  pRing1.rotation.x = Math.PI * 0.36;
+  planetarium.add(pRing1);
+  const pRing2 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.3, 0.055, 10, 30)), neonCyanMat);
+  pRing2.rotation.y = Math.PI * 0.28;
+  planetarium.add(pRing2);
+  const pRing3 = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.85, 0.05, 8, 24)), goldMat);
+  pRing3.rotation.x = -Math.PI * 0.42;
+  planetarium.add(pRing3);
+  const pSun = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.4, 1)), starMat);
+  planetarium.add(pSun);
+  group.add(planetarium);
+  animated.push({ obj: pRing1, kind: 'spin', baseY: 0, speed: 0.45, phase: 0 });
+  animated.push({ obj: pRing2, kind: 'spin', baseY: 0, speed: -0.65, phase: 1.1 });
+  animated.push({ obj: pRing3, kind: 'spin', baseY: 0, speed: 0.9, phase: 2.2 });
+
   // Étoiles flottantes du Salon Céleste
   const starGeo = trackGeo(new THREE.OctahedronGeometry(0.22, 0));
-  for (let i = 0; i < 8; i++) {
-    const star = new THREE.Mesh(starGeo, starMat);
-    star.position.set(60.5 + (i % 4) * 3.0, MEZZANINE_FLOOR_Y + 2.4 + (i % 3) * 0.7, -18.0 - Math.floor(i / 4) * 24.0);
+  for (let i = 0; i < 12; i++) {
+    const star = new THREE.Mesh(starGeo, i % 3 === 0 ? neonCyanMat : starMat);
+    star.position.set(
+      59.8 + (i % 4) * 3.4,
+      MEZZANINE_FLOOR_Y + 2.7 + (i % 3) * 0.55,
+      -15.0 - Math.floor(i / 4) * 16.5,
+    );
     group.add(star);
     animated.push({ obj: star, kind: 'spin', baseY: star.position.y, speed: 1.2 + (i % 3) * 0.4, phase: i });
   }
 
-  // Néons du Salon Néon (bandes lumineuses sur la cloison & mur est)
-  for (let i = 0; i < 5; i++) {
-    const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 2.6, 0.14)), i % 2 === 0 ? neonCyanMat : neonPinkMat);
-    strip.position.set(72.15, MEZZANINE_FLOOR_Y + 1.9, -42.0 + i * 4.4);
-    group.add(strip);
-    const strip2 = strip.clone();
-    strip2.position.set(87.55, MEZZANINE_FLOOR_Y + 1.9, -40.0 + i * 5.0);
-    group.add(strip2);
+  // Médaillons dorés incrustés sous les tables du Salon Céleste
+  const medallionGeo = trackGeo(new THREE.RingGeometry(1.85, 2.05, 28));
+  for (const mz of [-17.5, -30.5, -50.0]) {
+    const med = new THREE.Mesh(medallionGeo, goldMat);
+    med.rotation.x = -Math.PI / 2;
+    med.position.set(65.0, MEZZANINE_FLOOR_Y + 0.032, mz);
+    group.add(med);
   }
-  const neonSignTex = trackTex(createSignTexture('SALON NÉON', 'CANDY POKER · MAIN ROYALE', '#12051f', '#c084fc'));
-  const neonSignMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: neonSignTex, emissiveMap: neonSignTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.3 }),
-  );
-  const neonSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.2, 1.6)), neonSignMat);
-  neonSign.position.set(84.0, MEZZANINE_FLOOR_Y + 3.4, -61.6);
-  group.add(neonSign);
 
-  const celesteSignTex = trackTex(createSignTexture('SALON CÉLESTE', 'BATAILLE & ARCADE', '#0a1228', '#fde047'));
+  // Vitrine aux Trophées (mezz-celeste-trophy x=59.8, z=-38.5)
+  const vitrineBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 1.0, 1.85)), woodMat);
+  vitrineBase.position.set(59.8, MEZZANINE_FLOOR_Y + 0.52, -38.5);
+  group.add(vitrineBase);
+  const vitrineTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 0.1, 1.95)), goldMat);
+  vitrineTop.position.set(59.8, MEZZANINE_FLOOR_Y + 1.05, -38.5);
+  group.add(vitrineTop);
+  const trophyCup = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.26, 0.12, 0.52, 12)), goldMat);
+  trophyCup.position.set(59.8, MEZZANINE_FLOOR_Y + 1.38, -38.5);
+  group.add(trophyCup);
+  animated.push({ obj: trophyCup, kind: 'spin', baseY: MEZZANINE_FLOOR_Y + 1.38, speed: 1.4, phase: 0.7 });
+
+  // Banquette VIP Céleste (mezz-celeste-sofa x=69.6, z=-13.0)
+  const cSofaBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.15, 0.5, 2.7)), sofaMat);
+  cSofaBase.position.set(69.6, MEZZANINE_FLOOR_Y + 0.3, -13.0);
+  group.add(cSofaBase);
+  const cSofaBack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.85, 2.7)), sofaMat);
+  cSofaBack.position.set(70.1, MEZZANINE_FLOOR_Y + 0.78, -13.0);
+  group.add(cSofaBack);
+
+  const celesteSignTex = trackTex(createSignTexture('SALON CÉLESTE', 'BACCARAT · BATAILLE · ARCADE', '#0a1228', '#fde047'));
   const celesteSignMat = trackMat(
     new THREE.MeshStandardMaterial({ map: celesteSignTex, emissiveMap: celesteSignTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.3 }),
   );
-  const celesteSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.2, 1.6)), celesteSignMat);
-  celesteSign.position.set(61.0, MEZZANINE_FLOOR_Y + 3.4, -61.6);
+  const celesteSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.6, 1.6)), celesteSignMat);
+  celesteSign.position.set(65.0, MEZZANINE_FLOOR_Y + 3.4, -61.55);
   group.add(celesteSign);
 
-  // --- 5. Contenu supplémentaire de l'étage ---
+  // --- 6. Salon Néon : Scène DJ, Piste de Danse Animée, Arches Néon, Arcades & Tables Cocktail ---
+  // Scène DJ Nord (mezz-neon-dj x=80.2, z=-58.6)
+  const stageDeck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.2, 0.42, 2.4)), darkTrimMat);
+  stageDeck.position.set(80.2, MEZZANINE_FLOOR_Y + 0.21, -58.6);
+  group.add(stageDeck);
+  const stageTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6.35, 0.08, 2.55)), neonPinkMat);
+  stageTrim.position.set(80.2, MEZZANINE_FLOOR_Y + 0.42, -58.6);
+  group.add(stageTrim);
+  const djBooth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 1.05, 0.9)), darkTrimMat);
+  djBooth.position.set(80.2, MEZZANINE_FLOOR_Y + 0.95, -58.2);
+  group.add(djBooth);
+  const djDeckGlow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.12, 0.8)), neonCyanMat);
+  djDeckGlow.position.set(80.2, MEZZANINE_FLOOR_Y + 1.48, -58.2);
+  group.add(djDeckGlow);
 
-  // Comptoir de la Boutique VIP (obstacle mezz-vip-desk)
+  // Colonnes égaliseur audio animées derrière la régie DJ
+  const eqBars: THREE.Mesh[] = [];
+  const eqGeo = trackGeo(new THREE.BoxGeometry(0.42, 1.6, 0.32));
+  const eqMats = [neonCyanMat, neonPinkMat, emeraldNeonMat, starMat];
+  for (let b = 0; b < 8; b++) {
+    const bar = new THREE.Mesh(eqGeo, eqMats[b % eqMats.length]);
+    bar.position.set(77.7 + b * 0.72, MEZZANINE_FLOOR_Y + 1.4, -59.5);
+    group.add(bar);
+    eqBars.push(bar);
+  }
+
+  // Boule à facettes Bonbon au-dessus de la piste
+  const discoOrb = new THREE.Mesh(trackGeo(new THREE.IcosahedronGeometry(0.65, 1)), goldMat);
+  discoOrb.position.set(80.3, MEZZANINE_FLOOR_Y + 3.55, -40.0);
+  group.add(discoOrb);
+  animated.push({ obj: discoOrb, kind: 'spin', baseY: MEZZANINE_FLOOR_Y + 3.55, speed: 1.35, phase: 0 });
+
+  // Piste de danse lumineuse (5 x 4 dalles animées, sans collision)
+  const danceTiles: Array<{ mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; idx: number }> = [];
+  const tileGeo = trackGeo(new THREE.PlaneGeometry(1.55, 1.55));
+  const dancePalette = [0x22d3ee, 0xec4899, 0xa855f7, 0x10b981];
+  for (let gx = 0; gx < 5; gx++) {
+    for (let gz = 0; gz < 4; gz++) {
+      const col = dancePalette[(gx + gz) % dancePalette.length];
+      const tMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.75, roughness: 0.25 }),
+      );
+      const tile = new THREE.Mesh(tileGeo, tMat);
+      tile.rotation.x = -Math.PI / 2;
+      tile.position.set(77.0 + gx * 1.7, MEZZANINE_FLOOR_Y + 0.035, -42.6 + gz * 1.7);
+      group.add(tile);
+      danceTiles.push({ mesh: tile, mat: tMat, idx: gx * 4 + gz });
+    }
+  }
+
+  // 4 Arches Néon traversant le Salon Néon (hauteur libre 3.5m)
+  for (let i = 0; i < 4; i++) {
+    const az = -14.5 - i * 11.0;
+    const archMatCurr = i % 2 === 0 ? neonCyanMat : neonPinkMat;
+    const topBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(14.4, 0.16, 0.2)), archMatCurr);
+    topBar.position.set(80.1, MEZZANINE_FLOOR_Y + 4.05, az);
+    group.add(topBar);
+    for (const sx of [72.95, 87.35]) {
+      const sideCol = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 3.9, 0.2)), archMatCurr);
+      sideCol.position.set(sx, MEZZANINE_FLOOR_Y + 2.0, az);
+      group.add(sideCol);
+    }
+  }
+
+  // Bandes néon verticales de paroi
+  for (let i = 0; i < 6; i++) {
+    const strip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 2.6, 0.14)), i % 2 === 0 ? neonCyanMat : neonPinkMat);
+    strip.position.set(72.85, MEZZANINE_FLOOR_Y + 1.9, -46.0 + i * 5.2);
+    group.add(strip);
+    const strip2 = strip.clone();
+    strip2.position.set(87.55, MEZZANINE_FLOOR_Y + 1.9, -46.0 + i * 5.2);
+    group.add(strip2);
+  }
+
+  const neonSignTex = trackTex(createSignTexture('SALON NÉON', 'CLUB DJ · POKER · PINCE DORÉE', '#12051f', '#c084fc'));
+  const neonSignMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: neonSignTex, emissiveMap: neonSignTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.3 }),
+  );
+  const neonSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.6, 1.6)), neonSignMat);
+  neonSign.position.set(80.2, MEZZANINE_FLOOR_Y + 3.45, -61.55);
+  group.add(neonSign);
+
+  // --- 7. Boutique VIP, Piano sur estrade, Lounge & Bornes d'arcade ---
   const vipDesk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 1.15, 0.9)), woodMat);
   vipDesk.position.set(74.8, MEZZANINE_FLOOR_Y + 0.6, 2.0);
   group.add(vipDesk);
@@ -436,26 +604,31 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
   vipSign.rotation.y = Math.PI;
   group.add(vipSign);
 
-  // Piano à queue low-poly (coin est du foyer)
-  const pianoBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.9, 0.9, 1.9)), trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.25 }),
-  ));
-  pianoBody.position.set(85.6, MEZZANINE_FLOOR_Y + 0.75, -7.4);
+  // Piano à queue sur estrade dorée (coin est du foyer)
+  const pianoDais = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.4, 0.16, 2.4)), velvetRedMat);
+  pianoDais.position.set(85.6, MEZZANINE_FLOOR_Y + 0.08, -7.4);
+  group.add(pianoDais);
+  const pianoBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(2.9, 0.9, 1.9)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.35, metalness: 0.25 })),
+  );
+  pianoBody.position.set(85.6, MEZZANINE_FLOOR_Y + 0.85, -7.4);
   group.add(pianoBody);
-  const pianoLid = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.9, 0.08, 1.9)), trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.3, metalness: 0.3 }),
-  ));
-  pianoLid.position.set(85.6, MEZZANINE_FLOOR_Y + 1.28, -7.4);
+  const pianoLid = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(2.9, 0.08, 1.9)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.3, metalness: 0.3 })),
+  );
+  pianoLid.position.set(85.6, MEZZANINE_FLOOR_Y + 1.38, -7.4);
   pianoLid.rotation.z = 0.16;
   group.add(pianoLid);
   const pianoKeys = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.9, 0.1, 0.4)), whiteCandyKeysMat);
-  pianoKeys.position.set(85.2, MEZZANINE_FLOOR_Y + 1.02, -6.3);
+  pianoKeys.position.set(85.2, MEZZANINE_FLOOR_Y + 1.12, -6.3);
   group.add(pianoKeys);
   const pianoStool = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.3, 0.24, 0.55, 10)), darkTrimMat);
-  pianoStool.position.set(85.6, MEZZANINE_FLOOR_Y + 0.3, -5.9);
+  pianoStool.position.set(85.6, MEZZANINE_FLOOR_Y + 0.4, -5.9);
   group.add(pianoStool);
 
-  // Salon lounge central (canapé face au bar)
+  // Salon lounge central (canapé + table)
   const sofa2Base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.5, 1.1)), sofaMat);
   sofa2Base.position.set(76.0, MEZZANINE_FLOOR_Y + 0.32, -7.3);
   group.add(sofa2Base);
@@ -470,12 +643,12 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
   group.add(loungeVase);
 
   // Tables de jeu décoratives du Salon Céleste
-  const cardTableTop = trackGeo(new THREE.CylinderGeometry(1.0, 1.0, 0.16, 8));
+  const cardTableTop = trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 0.16, 8));
   const cardTableLeg = trackGeo(new THREE.CylinderGeometry(0.28, 0.4, 0.95, 10));
   const chipGeo2 = trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10));
   for (const [tx, tz] of [
-    [61.0, -20.0],
-    [69.5, -42.0],
+    [60.4, -22.5],
+    [69.8, -42.0],
   ] as Array<[number, number]>) {
     const leg = new THREE.Mesh(cardTableLeg, darkTrimMat);
     leg.position.set(tx, MEZZANINE_FLOOR_Y + 0.48, tz);
@@ -483,7 +656,7 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     const top = new THREE.Mesh(cardTableTop, celesteFeltMat);
     top.position.set(tx, MEZZANINE_FLOOR_Y + 1.05, tz);
     group.add(top);
-    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.0, 0.06, 8, 24)), goldMat);
+    const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.95, 0.06, 8, 24)), goldMat);
     rim.rotation.x = Math.PI / 2;
     rim.position.set(tx, MEZZANINE_FLOOR_Y + 1.1, tz);
     group.add(rim);
@@ -494,23 +667,39 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     }
   }
 
-  // Bornes d'arcade décoratives du Salon Néon
+  // Rangée de 4 bornes d'arcade rétro du Salon Néon
+  const cabMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x241033, roughness: 0.5, metalness: 0.15 }));
   for (const [si, sz] of [
-    [0, -20.0],
-    [1, -26.5],
+    [0, -18.0],
+    [1, -23.0],
+    [2, -35.0],
+    [3, -40.0],
   ] as Array<[number, number]>) {
-    const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 1.9, 1.05)), trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x241033, roughness: 0.5, metalness: 0.15 }),
-    ));
+    const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 1.9, 1.05)), cabMat);
     cab.position.set(86.5, MEZZANINE_FLOOR_Y + 0.98, sz);
     group.add(cab);
-    const cabScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.7, 0.55)), neonCyanMat);
+    const cabScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.7, 0.55)), si % 2 === 0 ? neonCyanMat : emeraldNeonMat);
     cabScreen.position.set(85.94, MEZZANINE_FLOOR_Y + 1.5, sz);
     cabScreen.rotation.y = -Math.PI / 2;
     group.add(cabScreen);
     const cabMarquee = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.06, 0.3, 1.1)), si % 2 === 0 ? neonPinkMat : neonCyanMat);
     cabMarquee.position.set(86.5, MEZZANINE_FLOOR_Y + 2.05, sz);
     group.add(cabMarquee);
+  }
+
+  // Tables cocktail lumineuses du Salon Néon
+  const neonTableTopGeo = trackGeo(new THREE.CylinderGeometry(0.62, 0.62, 0.1, 16));
+  const neonTableStemGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.26, 1.05, 10));
+  for (const [ti, tx, tz] of [
+    [0, 75.6, -17.0],
+    [1, 75.6, -49.5],
+  ] as Array<[number, number, number]>) {
+    const stem = new THREE.Mesh(neonTableStemGeo, darkTrimMat);
+    stem.position.set(tx, MEZZANINE_FLOOR_Y + 0.52, tz);
+    group.add(stem);
+    const top = new THREE.Mesh(neonTableTopGeo, ti === 0 ? neonPinkMat : emeraldNeonMat);
+    top.position.set(tx, MEZZANINE_FLOOR_Y + 1.08, tz);
+    group.add(top);
   }
 
   // Cadres dorés aux murs des salons
@@ -526,7 +715,7 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
     frame.rotation.y = ry;
     group.add(frame);
     const canvas = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 1.5, 0.03)), [neonCyanMat, neonPinkMat, starMat, sconceMat][(ax + az) % 4 | 0]);
-    canvas.position.set(ax + (ry === 0 ? 0 : (ax > 70 ? -0.05 : 0.05)), MEZZANINE_FLOOR_Y + 2.2, az + (ry === 0 ? -0.06 : 0));
+    canvas.position.set(ax + (ry === 0 ? 0 : ax > 70 ? -0.05 : 0.05), MEZZANINE_FLOOR_Y + 2.2, az + (ry === 0 ? -0.06 : 0));
     canvas.rotation.y = ry;
     group.add(canvas);
   }
@@ -546,8 +735,19 @@ export function buildMezzanineWorld(): MezzanineWorldResult {
           a.obj.position.y = a.baseY + Math.sin(elapsed * a.speed + a.phase) * 0.07;
         } else {
           a.obj.rotation.y = elapsed * a.speed + a.phase;
-          a.obj.position.y = a.baseY + Math.sin(elapsed * (a.speed * 0.8) + a.phase) * 0.14;
+          if (a.baseY > 0) {
+            a.obj.position.y = a.baseY + Math.sin(elapsed * (a.speed * 0.8) + a.phase) * 0.12;
+          }
         }
+      }
+      for (let i = 0; i < eqBars.length; i++) {
+        const pulse = 0.45 + 0.65 * Math.abs(Math.sin(elapsed * 4.2 + i * 0.85));
+        eqBars[i].scale.y = pulse;
+        eqBars[i].position.y = MEZZANINE_FLOOR_Y + 0.6 + pulse * 0.8;
+      }
+      for (let i = 0; i < danceTiles.length; i++) {
+        const dtile = danceTiles[i];
+        dtile.mat.emissiveIntensity = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(elapsed * 3.4 + dtile.idx * 0.9));
       }
     },
     dispose() {

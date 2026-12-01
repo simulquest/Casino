@@ -38,51 +38,68 @@ export const RaceBetGame: React.FC<RaceBetGameProps> = ({ balance, bet, onChange
   const startRace = () => {
     const check = validateBet(bet, balance);
     if (!check.valid || !pickedId) return;
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const wager = check.clampedBet;
+    const betPicked = pickedId;
     setResult(null);
-    setRunners(RACE_BET_RUNNERS.map((r) => ({ id: r.id, progress: 0, finished: false, finishTime: 0 })));
+    const initial = RACE_BET_RUNNERS.map((r) => ({ id: r.id, progress: 0, finished: false, finishTime: 0 }));
+    setRunners(initial);
     setPhase('racing');
     soundEngine.playDash();
 
     const startTime = performance.now();
+    let lastNow = startTime;
     const winnerId = pickRaceBetWinner();
-    const winnerBoost = RACE_BET_RUNNERS.find((r) => r.id === winnerId)?.weight ?? 20;
+    const stateList: RunnerState[] = initial.map((r) => ({ ...r }));
+    let doneDispatched = false;
 
     const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastNow) / 1000));
+      lastNow = now;
       const elapsed = (now - startTime) / 1000;
-      setRunners((prev) => {
-        const next = prev.map((st) => {
-          if (st.finished) return st;
-          const weight = RACE_BET_RUNNERS.find((r) => r.id === st.id)?.weight ?? 20;
-          const boost = st.id === winnerId ? 1.25 + winnerBoost * 0.004 : 1;
-          const surge = Math.random() < 0.12 ? 1.6 : Math.random() < 0.08 ? 0.55 : 1;
-          const speed = (0.105 + (weight / 100) * 0.22) * boost * surge;
-          const progress = Math.min(1, st.progress + speed * 0.016);
-          return {
-            ...st,
-            progress,
-            finished: progress >= 1,
-            finishTime: progress >= 1 ? elapsed : st.finishTime,
-          };
-        });
-        const allDone = next.every((s) => s.finished);
-        if (allDone) {
-          const ordered = [...next].sort((a, b) => a.finishTime - b.finishTime);
-          const winner = ordered[0].id;
-          const res = evaluateRaceBet(pickedRef.current ?? '', winner, check.clampedBet);
+
+      for (let i = 0; i < stateList.length; i++) {
+        const st = stateList[i];
+        if (st.finished) continue;
+        const runner = RACE_BET_RUNNERS.find((r) => r.id === st.id)!;
+        const isWinner = st.id === winnerId;
+        const boost = isWinner ? 1.24 + runner.weight * 0.0025 : 0.96;
+        const surge = Math.random() < 0.14 ? 1.5 : Math.random() < 0.08 ? 0.65 : 1;
+        const baseSpeed = 0.22 + (runner.weight / 100) * 0.12;
+        const nextProg = Math.min(1, st.progress + baseSpeed * boost * surge * dt);
+        st.progress = nextProg;
+        if (nextProg >= 1) {
+          st.finished = true;
+          st.finishTime = elapsed;
+        }
+      }
+
+      setRunners(stateList.map((s) => ({ ...s })));
+
+      if (stateList.every((s) => s.finished)) {
+        rafRef.current = null;
+        if (!doneDispatched) {
+          doneDispatched = true;
+          const ordered = [...stateList].sort((a, b) => a.finishTime - b.finishTime);
+          const actualWinner = ordered[0].id;
+          const res = evaluateRaceBet(betPicked, actualWinner, wager);
           window.setTimeout(() => {
             setResult(res);
             setPhase('result');
-            onApplyOutcome(check.clampedBet, res.payout, res.won && res.payout >= check.clampedBet * 3);
-            if (res.won) soundEngine.playWin(res.payout >= check.clampedBet * 4);
+            onApplyOutcome(wager, res.payout, res.won && res.payout >= wager * 3);
+            if (res.won) soundEngine.playWin(res.payout >= wager * 4);
             else soundEngine.playLoss();
-          }, 420);
-          if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
+          }, 320);
         }
-        return next;
-      });
+        return;
+      }
+
       rafRef.current = requestAnimationFrame(tick);
     };
+
     rafRef.current = requestAnimationFrame(tick);
   };
 

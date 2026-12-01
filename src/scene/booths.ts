@@ -796,6 +796,101 @@ export function buildCasinoBooths(): BoothsBuildResult {
       sign.position.set(0, 0.74, 1.15);
       root.add(sign);
       beaconHeight = 2.9;
+    } else if (cfg.id === 'craps') {
+      // Table de Craps Impérial : bassin feutre rubis avec rebord doré & dés jumeaux flottants
+      const tub = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.35, 0.85, 1.5)), darkWoodMat);
+      tub.position.y = 0.425;
+      tub.castShadow = true;
+      root.add(tub);
+
+      const rail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 0.26, 1.65)), crimsonLacquerMat);
+      rail.position.y = 0.96;
+      root.add(rail);
+
+      const trim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.56, 0.08, 1.7)), goldTrimMat);
+      trim.position.y = 1.1;
+      root.add(trim);
+
+      const felt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 0.05, 1.25)), trackMat(new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.9 })));
+      felt.position.y = 0.92;
+      root.add(felt);
+
+      const dicePair = new THREE.Group();
+      dicePair.position.set(0, 1.48, 0);
+      const crapsDieGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.32, 0.32));
+      for (const s of [-0.26, 0.26]) {
+        const die = new THREE.Mesh(crapsDieGeo, goldTrimMat);
+        die.position.set(s, Math.abs(s) * 0.2, s * 0.3);
+        die.rotation.set(0.4, 0.6, 0.2);
+        dicePair.add(die);
+      }
+      root.add(dicePair);
+      animatedPart = dicePair;
+      beaconHeight = 2.9;
+    } else if (cfg.id === 'baccarat') {
+      // Table de Baccarat « Diamant Céleste » : demi-lune saphir & cristal diamant en rotation
+      const ped = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.75, 1.0, 0.85, 16)), darkWoodMat);
+      ped.position.y = 0.425;
+      ped.castShadow = true;
+      root.add(ped);
+
+      const top = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.32, 1.32, 0.18, 20)), trackMat(new THREE.MeshStandardMaterial({ color: 0x0c4a6e, roughness: 0.88 })));
+      top.position.y = 0.96;
+      root.add(top);
+
+      const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.32, 0.075, 10, 28)), goldTrimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 1.05;
+      root.add(rim);
+
+      const shoe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.22, 0.34)), darkWoodMat);
+      shoe.position.set(0.62, 1.15, -0.3);
+      shoe.rotation.y = -0.35;
+      root.add(shoe);
+
+      const diamond = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.32, 0)), beaconMaterial);
+      diamond.position.set(0, 1.55, 0);
+      root.add(diamond);
+      animatedPart = diamond;
+      beaconHeight = 2.95;
+    } else if (cfg.id === 'claw') {
+      // Grue Néon « Pince Dorée » : vitrine vitrée, capsules colorées & grappin oscillant
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.85, 0.82, 1.45)), trackMat(new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.45 })));
+      base.position.y = 0.41;
+      base.castShadow = true;
+      root.add(base);
+
+      const pillarGeo = trackGeo(new THREE.BoxGeometry(0.12, 1.5, 0.12));
+      for (const px of [-0.82, 0.82]) {
+        for (const pz of [-0.62, 0.62]) {
+          const p = new THREE.Mesh(pillarGeo, goldTrimMat);
+          p.position.set(px, 1.55, pz);
+          root.add(p);
+        }
+      }
+      const canopy = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.92, 0.32, 1.52)), amethystMat);
+      canopy.position.y = 2.42;
+      root.add(canopy);
+
+      const capGeo = trackGeo(new THREE.SphereGeometry(0.16, 10, 10));
+      const capColors = [0xfde047, 0xfb7185, 0x38bdf8, 0xc084fc];
+      for (let k = 0; k < 4; k++) {
+        const cap = new THREE.Mesh(capGeo, trackMat(new THREE.MeshStandardMaterial({ color: capColors[k], roughness: 0.25 })));
+        cap.position.set(-0.48 + k * 0.32, 0.96, (k % 2 === 0 ? 0.15 : -0.15));
+        root.add(cap);
+      }
+
+      const crane = new THREE.Group();
+      crane.position.set(0, 1.85, 0);
+      const rod = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.52, 8)), goldTrimMat);
+      rod.position.y = 0.12;
+      crane.add(rod);
+      const clawHead = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.24, 0.24, 4)), goldTrimMat);
+      clawHead.position.y = -0.18;
+      crane.add(clawHead);
+      root.add(crane);
+      animatedPart = crane;
+      beaconHeight = 3.4;
     } else if (cfg.id === 'racebet') {
       // Totalisateur « Pari Sucré » : pupitre avec double écran de cotes
       const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.3, 1.05, 1.15)), darkWoodMat);
@@ -960,6 +1055,15 @@ export function updateBoothAnimations(
       b.animatedPart.scale.setScalar(isNear ? 1.3 : 1.0);
     } else if (b.config.id === 'poker') {
       b.animatedPart.position.y = 1.14 + Math.sin(elapsed * 3.0) * 0.05;
+    } else if (b.config.id === 'craps') {
+      b.animatedPart.rotation.y = elapsed * (isNear ? 2.2 : 1.0);
+      b.animatedPart.position.y = 1.48 + Math.sin(elapsed * 2.8) * 0.08;
+    } else if (b.config.id === 'baccarat') {
+      b.animatedPart.rotation.y = elapsed * (isNear ? 2.4 : 1.1);
+      b.animatedPart.position.y = 1.55 + Math.sin(elapsed * 2.5) * 0.09;
+    } else if (b.config.id === 'claw') {
+      b.animatedPart.position.x = Math.sin(elapsed * 2.1) * 0.45;
+      b.animatedPart.position.y = 1.82 + Math.sin(elapsed * 3.2) * 0.08;
     } else if (b.config.id === 'racebet') {
       b.animatedPart.rotation.y = elapsed * (isNear ? 2.8 : 1.3);
     } else {

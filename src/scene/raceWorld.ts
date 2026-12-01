@@ -5,6 +5,7 @@ import {
   BET_PAVILION,
   CIRCUIT_PERIMETER,
   GRANDSTAND,
+  RACE_START_SPOT,
   TRACK_BARRIERS,
   TRACK_HALF_WIDTH,
   TRACK_POINTS,
@@ -174,15 +175,32 @@ export function buildRaceWorld(): RaceWorldResult {
     }
   }
 
-  // Vibreurs rouge/blanc aux 6 virages (points diagonaux)
-  for (const cornerIdx of [2, 3, 4, 5, 8, 9, 10, 11]) {
-    const c = TRACK_POINTS[cornerIdx];
-    for (let k = 0; k < 7; k++) {
-      const a = (k / 7) * Math.PI * 2;
-      const curb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.12, 0.5)), k % 2 === 0 ? curbRedMat : curbWhiteMat);
-      curb.position.set(c.x + Math.cos(a) * (TRACK_HALF_WIDTH + 0.5), 0.075, c.z + Math.sin(a) * (TRACK_HALF_WIDTH + 0.5));
-      curb.rotation.y = a;
-      group.add(curb);
+  // Ligne de vibreurs rouge/blanc alignés aux virages
+  for (let i = 0; i < n; i++) {
+    const a = TRACK_POINTS[i];
+    const b = TRACK_POINTS[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const angle = -Math.atan2(dz, dx);
+    const nx = -dz / len;
+    const nz = dx / len;
+    const isCornerSeg = Math.abs(dx) > 0.5 && Math.abs(dz) > 0.5;
+    if (!isCornerSeg) continue;
+    const segs = Math.max(4, Math.floor(len / 2.2));
+    for (let s = 0; s < segs; s++) {
+      const t = (s + 0.5) / segs;
+      const sx = a.x + dx * t;
+      const sz = a.z + dz * t;
+      for (const side of [-1, 1]) {
+        const curb = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(len / segs - 0.12, 0.1, 0.65)),
+          s % 2 === 0 ? curbRedMat : curbWhiteMat,
+        );
+        curb.position.set(sx + nx * side * (TRACK_HALF_WIDTH + 0.28), 0.06, sz + nz * side * (TRACK_HALF_WIDTH + 0.28));
+        curb.rotation.y = angle;
+        group.add(curb);
+      }
     }
   }
 
@@ -198,6 +216,38 @@ export function buildRaceWorld(): RaceWorldResult {
     }
   }
   void checkerMat;
+
+  // Emplacements de grille peints sur la ligne droite sud (4 bolides)
+  const gridLineMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.35, roughness: 0.5 }),
+  );
+  const gridSlots: Array<[number, number]> = [
+    [6, 176.6],
+    [12, 179.4],
+    [18, 176.6],
+    [24, 179.4],
+  ];
+  for (const [gx, gz] of gridSlots) {
+    const frontBar = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.18, 2.1)), gridLineMat);
+    frontBar.rotation.x = -Math.PI / 2;
+    frontBar.position.set(gx - 1.5, 0.068, gz);
+    group.add(frontBar);
+    for (const sz of [-1.0, 1.0]) {
+      const sideBar = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.1, 0.16)), gridLineMat);
+      sideBar.rotation.x = -Math.PI / 2;
+      sideBar.position.set(gx - 1.0, 0.068, gz + sz);
+      group.add(sideBar);
+    }
+  }
+
+  // Zone de lancement du Grand Prix (halo doré visible au sol)
+  const startZoneRing = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(2.6, 3.3, 30)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false })),
+  );
+  startZoneRing.rotation.x = -Math.PI / 2;
+  startZoneRing.position.set(RACE_START_SPOT.x, 0.078, RACE_START_SPOT.z);
+  group.add(startZoneRing);
 
   // --- 3. Arche de départ + portes de contrôle ---
   const addGate = (idx: number, x: number, z: number, rotY: number) => {
@@ -227,40 +277,59 @@ export function buildRaceWorld(): RaceWorldResult {
     group.add(gGroup);
   };
 
-  addGate(0, TRACK_POINTS[0].x, TRACK_POINTS[0].z, Math.PI / 2); // ligne E-W -> arche transversale
+  addGate(0, TRACK_POINTS[0].x, TRACK_POINTS[0].z, Math.PI); // ligne E-W -> arche perpendiculaire à la piste
   for (let g = 1; g < GATE_TRACK_IDX.length; g++) {
     const p = TRACK_POINTS[GATE_TRACK_IDX[g]];
     const q = TRACK_POINTS[(GATE_TRACK_IDX[g] + 1) % n];
-    addGate(g, p.x, p.z, Math.atan2(q.z - p.z, q.x - p.x));
+    addGate(g, p.x, p.z, Math.atan2(-(q.z - p.z), q.x - p.x));
   }
 
-  // --- 4. Barrières (roue de secours blanches, blocs) ---
-  const barrierGeoMap = new Map<string, THREE.BoxGeometry>();
-  for (const bar of TRACK_BARRIERS) {
-    const key = `${bar.halfW * 2}|${bar.halfD * 2}`;
-    let geo = barrierGeoMap.get(key);
-    if (!geo) {
-      geo = trackGeo(new THREE.BoxGeometry(bar.halfW * 2, 0.85, bar.halfD * 2));
-      barrierGeoMap.set(key, geo);
+  // --- 4. Barrières lissées alignées avec la piste (rouges/blanches) ---
+  void TRACK_BARRIERS;
+  for (let i = 0; i < n; i++) {
+    const a = TRACK_POINTS[i];
+    const b = TRACK_POINTS[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const angle = -Math.atan2(dz, dx);
+    const nx = -dz / len;
+    const nz = dx / len;
+
+    for (const side of [-1, 1]) {
+      const offset = side * (TRACK_HALF_WIDTH + 1.05);
+      // Raccourcit légèrement les barrières intérieures (side=1) pour des raccords nets aux virages
+      const spanRatio = side === 1 ? 0.8 : 1.0;
+      const startPad = (1 - spanRatio) * 0.5;
+      const steps = Math.max(4, Math.ceil((len * spanRatio) / 2.2));
+      const pieceLen = (len * spanRatio) / steps + 0.08;
+      for (let s = 0; s < steps; s++) {
+        const t = startPad + ((s + 0.5) / steps) * spanRatio;
+        const bx = a.x + dx * t + nx * offset;
+        const bz = a.z + dz * t + nz * offset;
+        // Laisse ouvert le couloir d'entrée nord (x in [-6.2, 6.2], z in [128.5, 143.5])
+        if (bx > -6.3 && bx < 6.3 && bz > 128.4 && bz < 143.6) continue;
+        // Laisse libre l'accès et l'intérieur du Pavillon des Paris (x >= 39.2, z [147.5, 164.5])
+        if (bx > 39.2 && bz > 147.5 && bz < 164.5) continue;
+
+        const barMat = s % 2 === 0 ? curbWhiteMat : curbRedMat;
+        const mesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pieceLen, 0.85, 0.72)), barMat);
+        mesh.position.set(bx, 0.44, bz);
+        mesh.rotation.y = angle;
+        mesh.castShadow = true;
+        group.add(mesh);
+      }
     }
-    const mesh = new THREE.Mesh(geo, curbWhiteMat);
-    mesh.position.set(bar.x, 0.45, bar.z);
-    mesh.castShadow = true;
-    group.add(mesh);
-    const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bar.halfW * 2 * 0.96, 0.3, bar.halfD * 2 * 0.96)), curbRedMat);
-    stripe.position.set(bar.x, 0.72, bar.z);
-    group.add(stripe);
   }
 
-  // Piles de pneus aux 4 virages principaux
+  // Piles de pneus de sécurité en bordure extérieure des virages (hors chaussée et hors pavillon)
   const tireGeo = trackGeo(new THREE.TorusGeometry(0.42, 0.16, 8, 14));
   for (const [tx, tz] of [
-    [-34.5, 174.5],
-    [-38.5, 160],
-    [-34.5, 145.5],
-    [34.5, 145.5],
-    [38.5, 160],
-    [34.5, 174.5],
+    [-40.5, 178.5],
+    [-45.2, 160],
+    [-40.5, 141.5],
+    [40.5, 141.5],
+    [40.5, 178.5],
   ] as Array<[number, number]>) {
     for (let stack = 0; stack < 3; stack++) {
       const tire = new THREE.Mesh(tireGeo, tireMat);
@@ -287,18 +356,48 @@ export function buildRaceWorld(): RaceWorldResult {
     group.add(wall);
   }
 
-  // --- 6. Tribune ouest ---
+  // --- 6. Tribune ouest + spectateurs animés ---
   const standGroup = new THREE.Group();
   standGroup.position.set(GRANDSTAND.x, 0, GRANDSTAND.z);
+  const specColors = [0xf43f5e, 0xfacc15, 0x38bdf8, 0x34d399, 0xc084fc, 0xfb923c];
+  const specBodyGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 0.52, 7));
+  const specHeadGeo = trackGeo(new THREE.SphereGeometry(0.16, 8, 8));
+  const specArmGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.34, 0.1));
+  const specSkinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 }));
+  const specMats = specColors.map((c) => trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.65, flatShading: true })));
+  const spectators: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
+
   for (let row = 0; row < 4; row++) {
     const step = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 0.55 + row * 0.55, GRANDSTAND.halfD * 2 - 0.4)), darkTrimMat);
     step.position.set(-row * 1.5, (0.55 + row * 0.55) / 2, 0);
     step.receiveShadow = true;
     standGroup.add(step);
     for (let seat = 0; seat < 9; seat++) {
+      const sy = 0.55 + row * 0.55;
+      const sz = -9.6 + seat * 2.2;
+      const sx = -row * 1.5 + 0.3;
       const seatMesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.6, 0.5, 0.6)), seatMat);
-      seatMesh.position.set(-row * 1.5 + 0.3, 0.55 + row * 0.55 + 0.25, -9.6 + seat * 2.2);
+      seatMesh.position.set(sx, sy + 0.25, sz);
       standGroup.add(seatMesh);
+
+      if ((row + seat) % 2 === 0) {
+        const spec = new THREE.Group();
+        const baseY = sy + 0.52;
+        spec.position.set(sx + 0.05, baseY, sz);
+        const sMat = specMats[(row * 3 + seat) % specMats.length];
+        const torso = new THREE.Mesh(specBodyGeo, sMat);
+        torso.position.y = 0.26;
+        spec.add(torso);
+        const head = new THREE.Mesh(specHeadGeo, specSkinMat);
+        head.position.y = 0.66;
+        spec.add(head);
+        const arm = new THREE.Mesh(specArmGeo, sMat);
+        arm.position.set(0.18, 0.52, 0.22);
+        arm.rotation.x = 0.45;
+        spec.add(arm);
+        standGroup.add(spec);
+        spectators.push({ group: spec, baseY, phase: row * 1.1 + seat * 0.7 });
+      }
     }
   }
   const standRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.6, 0.3, GRANDSTAND.halfD * 2 + 0.8)), curbRedMat);
@@ -331,7 +430,7 @@ export function buildRaceWorld(): RaceWorldResult {
     group.add(glow);
   }
 
-  // Cônes de marquage dans l'infield
+  // Cônes de marquage et stands Paddock dans l'infield
   const coneGeo = trackGeo(new THREE.ConeGeometry(0.22, 0.55, 8));
   const coneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.6, flatShading: true }));
   for (const [cx, cz] of [
@@ -345,6 +444,38 @@ export function buildRaceWorld(): RaceWorldResult {
     cone.position.set(cx, 0.32, cz);
     group.add(cone);
   }
+
+  // Tentes Paddock & trophée central animé (infield vivant)
+  const canopyColors = [0xf43f5e, 0x0ea5e9];
+  for (let i = 0; i < 2; i++) {
+    const px = i === 0 ? -15 : 15;
+    const pz = 160;
+    const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: canopyColors[i], roughness: 0.45, flatShading: true }));
+    const roof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.2, 1.3, 4)), roofMat);
+    roof.position.set(px, 3.1, pz);
+    roof.rotation.y = Math.PI / 4;
+    group.add(roof);
+    for (const [ox, oz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
+      const pPost = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 6)), darkTrimMat);
+      pPost.position.set(px + ox, 1.25, pz + oz);
+      group.add(pPost);
+    }
+    const bench = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 0.75, 1.0)), curbWhiteMat);
+    bench.position.set(px, 0.42, pz);
+    group.add(bench);
+  }
+
+  const trophyPlinth = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.5, 1.8, 0.85, 12)), darkTrimMat);
+  trophyPlinth.position.set(-12, 0.48, 166.0);
+  group.add(trophyPlinth);
+  const trophyCup = new THREE.Group();
+  trophyCup.position.set(-12, 1.4, 166.0);
+  const cupBowl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.75, 0.35, 1.1, 10)), goldMat);
+  trophyCup.add(cupBowl);
+  const cupStar = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.45, 0)), goldMat);
+  cupStar.position.y = 0.95;
+  trophyCup.add(cupStar);
+  group.add(trophyCup);
 
   // --- 8. Pavillon des Paris (intérieur visitable) ---
   const pav = BET_PAVILION;
@@ -486,18 +617,33 @@ export function buildRaceWorld(): RaceWorldResult {
   const redBulb = new THREE.Mesh(lightGeo3, lightOffMat);
   redBulb.position.set(-0.75, 0, 0.2);
   lightPanel.add(redBulb);
+  const redBulbBack = new THREE.Mesh(lightGeo3, lightOffMat);
+  redBulbBack.position.set(-0.75, 0, -0.2);
+  lightPanel.add(redBulbBack);
   const amberBulb = new THREE.Mesh(lightGeo3, lightOffMat);
   amberBulb.position.set(0, 0, 0.2);
   lightPanel.add(amberBulb);
+  const amberBulbBack = new THREE.Mesh(lightGeo3, lightOffMat);
+  amberBulbBack.position.set(0, 0, -0.2);
+  lightPanel.add(amberBulbBack);
   const greenBulb = new THREE.Mesh(lightGeo3, lightOffMat);
   greenBulb.position.set(0.75, 0, 0.2);
   lightPanel.add(greenBulb);
+  const greenBulbBack = new THREE.Mesh(lightGeo3, lightOffMat);
+  greenBulbBack.position.set(0.75, 0, -0.2);
+  lightPanel.add(greenBulbBack);
   group.add(lightPanel);
 
   const setStartLights = (mode: 'off' | 'red' | 'amber' | 'green') => {
-    redBulb.material = mode === 'red' ? redLightMat : lightOffMat;
-    amberBulb.material = mode === 'amber' ? amberLightMat : lightOffMat;
-    greenBulb.material = mode === 'green' ? greenLightMat : lightOffMat;
+    const rMat = mode === 'red' ? redLightMat : lightOffMat;
+    const aMat = mode === 'amber' ? amberLightMat : lightOffMat;
+    const gMat = mode === 'green' ? greenLightMat : lightOffMat;
+    redBulb.material = rMat;
+    redBulbBack.material = rMat;
+    amberBulb.material = aMat;
+    amberBulbBack.material = aMat;
+    greenBulb.material = gMat;
+    greenBulbBack.material = gMat;
   };
 
   // --- 10. Décor : arbres & collines lointaines ---
@@ -558,6 +704,14 @@ export function buildRaceWorld(): RaceWorldResult {
     setStartLights,
     update(elapsed: number) {
       loanerHalo.scale.setScalar(1 + Math.sin(elapsed * 2.6) * 0.05);
+      startZoneRing.scale.setScalar(1 + Math.sin(elapsed * 3.1) * 0.06);
+      trophyCup.rotation.y = elapsed * 0.9;
+      trophyCup.position.y = 1.45 + Math.sin(elapsed * 2.0) * 0.08;
+      for (let i = 0; i < spectators.length; i++) {
+        const sp = spectators[i];
+        sp.group.position.y = sp.baseY + Math.max(0, Math.sin(elapsed * 4.8 + sp.phase)) * 0.16;
+        sp.group.rotation.z = Math.sin(elapsed * 3.2 + sp.phase) * 0.08;
+      }
       if (beaconGroup.visible) {
         beaconMat.opacity = 0.55 + Math.sin(elapsed * 5.2) * 0.25;
         beaconBase.scale.setScalar(1 + Math.sin(elapsed * 3.4) * 0.08);

@@ -23,6 +23,9 @@ import { ArcadeReflexGame } from './games/ArcadeReflexGame';
 import { PokerGame } from './games/PokerGame';
 import { RaceBetGame } from './games/RaceBetGame';
 import { WheelGame } from './games/WheelGame';
+import { BaccaratGame } from './games/BaccaratGame';
+import { ClawGame } from './games/ClawGame';
+import { CrapsGame } from './games/CrapsGame';
 
 interface MiniGameModalProps {
   booth: BoothConfig;
@@ -213,6 +216,15 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
         )}
         {booth.id === 'poker' && (
           <PokerGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'baccarat' && (
+          <BaccaratGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'claw' && (
+          <ClawGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'craps' && (
+          <CrapsGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
         )}
         {booth.id === 'racebet' && (
           <RaceBetGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />

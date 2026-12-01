@@ -24,6 +24,9 @@ export type MiniGameId =
   | 'war'
   | 'arcade'
   | 'poker'
+  | 'baccarat'
+  | 'claw'
+  | 'craps'
   | 'racebet';
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
@@ -414,7 +417,41 @@ export const BOOTHS: BoothConfig[] = [
     interactRadius: 3.4,
   },
 
-  // --- Étage Mezzanine · Salon Céleste (2 booths) ---
+  // --- Étage Mezzanine · Foyer de l’Étage (1 booth) ---
+  {
+    id: 'craps',
+    name: 'Craps Impérial « Dés d’Or »',
+    subtitle: 'Table Royale · Jusqu’à ×5',
+    shortDesc: 'Misez sur Passe (7/11), Craps, Field ou Double Exact et lancez les dés d’or.',
+    roomLabel: 'Foyer de l’Étage',
+    x: 63.8,
+    z: -5.4,
+    rotationY: 0,
+    accentHex: 0xf43f5e,
+    accentCss: '#f43f5e',
+    halfW: 1.35,
+    halfD: 1.0,
+    interactRadius: 3.45,
+    baseY: 4.55,
+  },
+
+  // --- Étage Mezzanine · Salon Céleste (3 booths) ---
+  {
+    id: 'baccarat',
+    name: 'Baccarat « Diamant Céleste »',
+    subtitle: 'Punto Banco · Jusqu’à ×8',
+    shortDesc: 'Misez sur Joueur (×2), Banque (×1.95) ou Égalité (×8) sous les étoiles du salon.',
+    roomLabel: 'Salon Céleste',
+    x: 65.0,
+    z: -17.5,
+    rotationY: 0,
+    accentHex: 0x67e8f9,
+    accentCss: '#67e8f9',
+    halfW: 1.35,
+    halfD: 1.05,
+    interactRadius: 3.45,
+    baseY: 4.55,
+  },
   {
     id: 'war',
     name: 'Bataille « Guerre Sucrée »',
@@ -448,20 +485,36 @@ export const BOOTHS: BoothConfig[] = [
     baseY: 4.55,
   },
 
-  // --- Étage Mezzanine · Salon Néon (1 booth) ---
+  // --- Étage Mezzanine · Salon Néon (2 booths) ---
   {
     id: 'poker',
     name: 'Candy Poker « Main Royale »',
     subtitle: 'Vidéo Poker · Jusqu’à ×50',
     shortDesc: 'Gardez les meilleures cartes, piochez les autres et visez la Quinte Flush Royale !',
     roomLabel: 'Salon Néon',
-    x: 81.5,
-    z: -30.5,
+    x: 80.5,
+    z: -29.5,
     rotationY: 0,
     accentHex: 0xc084fc,
     accentCss: '#c084fc',
     halfW: 1.35,
     halfD: 1.05,
+    interactRadius: 3.45,
+    baseY: 4.55,
+  },
+  {
+    id: 'claw',
+    name: 'Pince Dorée « Attrape-Bonbons »',
+    subtitle: 'Grue Néon · Jusqu’à ×8',
+    shortDesc: 'Alignez la grue lumineuse et lâchez la pince pour saisir le bonbon couronné !',
+    roomLabel: 'Salon Néon',
+    x: 80.5,
+    z: -48.5,
+    rotationY: 0,
+    accentHex: 0x34d399,
+    accentCss: '#34d399',
+    halfW: 1.2,
+    halfD: 1.0,
     interactRadius: 3.45,
     baseY: 4.55,
   },
@@ -499,6 +552,8 @@ export const HIDDEN_CHESTS: HiddenChestConfig[] = [
   { id: 'hc-north-imperial', label: 'Coffre Impérial', roomLabel: 'Salon Impérial · Nord', x: -12.4, z: -35.4, rotationY: Math.PI * 0.2, reward: 40, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
   { id: 'hc-sanctuary-gold', label: 'Grand Coffre du Sanctuaire', roomLabel: "Salon d'Or · Sanctuaire", x: 10.2, z: -57.4, rotationY: -Math.PI * 0.2, reward: 75, halfW: 0.52, halfD: 0.42, interactRadius: 2.6 },
   { id: 'hc-mezzanine-foyer', label: 'Coffre du Foyer Céleste', roomLabel: 'Foyer de l’Étage', x: 86.2, z: 1.6, rotationY: -Math.PI * 0.75, reward: 60, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
+  { id: 'hc-celeste-north', label: 'Coffre Astral du Planétarium', roomLabel: 'Salon Céleste', x: 59.5, z: -59.5, rotationY: Math.PI * 0.25, reward: 65, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
+  { id: 'hc-neon-stage', label: 'Coffre Backstage DJ', roomLabel: 'Salon Néon', x: 86.2, z: -59.5, rotationY: -Math.PI * 0.25, reward: 65, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
   { id: 'hc-hotel-suite', label: 'Coffre de la Suite Impériale', roomLabel: 'Grand Hôtel Caramel', x: -55.2, z: 74.6, rotationY: Math.PI * 0.75, reward: 45, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
 ];
 

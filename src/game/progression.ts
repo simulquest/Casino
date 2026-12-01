@@ -477,8 +477,8 @@ const NPC_DIALOGUES: Record<string, NpcDialogueEntry> = {
   'npc-15': {
     role: 'Hôtesse de l’Étage',
     lines: [
-      'Bienvenue à l’Étage Mezzanine ! Prenez la Galerie Montante à l’Est du Salon Diamant, puis le Grand Escalier Doré.',
-      'Le Salon Céleste abrite la Bataille Sucrée et l’Arcade Éclair ; le Salon Néon propose le Candy Poker à ×50 !',
+      'Bienvenue à l’Étage Mezzanine ! Craps Impérial au Foyer, Baccarat & Planétarium au Salon Céleste, Pince Dorée & Club DJ au Salon Néon !',
+      'Cherchez bien derrière le planétarium et la scène DJ : de gros coffres y attendent les curieux.',
     ],
     tipReward: 15,
   },
@@ -526,6 +526,27 @@ const NPC_DIALOGUES: Record<string, NpcDialogueEntry> = {
       'Le Coffre Renforcé bonifie chaque coffre secret de +25% par niveau. Un investissement qui rapporte gros !',
     ],
     tipReward: 15,
+  },
+  'npc-22': {
+    role: 'Reine du Club Néon',
+    lines: [
+      'Vous avez vu la piste de danse lumineuse et la Pince Dorée ? Attrapez la Couronne Diamant au centre pour rafler ×8 !',
+    ],
+    tipReward: 15,
+  },
+  'npc-23': {
+    role: 'Astronome du Salon Céleste',
+    lines: [
+      'Sous notre planétarium doré, le Baccarat « Diamant Céleste » paie ×8 sur l’Égalité et ×2 sur votre main !',
+    ],
+    tipReward: 15,
+  },
+  'npc-24': {
+    role: 'DJ Bonbon',
+    lines: [
+      'Le son monte ce soir sur la Mezzanine ! Pensez à jeter un œil juste derrière ma régie côté est, un coffre secret brille !',
+    ],
+    tipReward: 20,
   },
 };
 

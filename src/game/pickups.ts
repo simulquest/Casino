@@ -37,7 +37,10 @@ export const WORLD_PICKUPS: WorldPickupConfig[] = [
   // Étage Mezzanine & galerie montante
   { id: 'pk-mezz-corridor', x: 44.0, z: 0, value: 8, colorHex: 0x38bdf8 },
   { id: 'pk-mezz-foyer', x: 71.0, z: -3.2, value: 12, colorHex: 0x7dd3fc },
+  { id: 'pk-mezz-foyer-w', x: 60.5, z: 0.5, value: 10, colorHex: 0xfde047 },
   { id: 'pk-mezz-celeste', x: 64.5, z: -54.0, value: 14, colorHex: 0xf472b6 },
+  { id: 'pk-mezz-celeste-mid', x: 65.0, z: -40.5, value: 12, colorHex: 0x67e8f9 },
+  { id: 'pk-mezz-neon-dance', x: 80.5, z: -40.0, value: 14, colorHex: 0x34d399 },
   // Intérieurs de Candy City
   { id: 'pk-bakery', x: -22.6, z: 82.2, value: 10, colorHex: 0xfb7185 },
   { id: 'pk-bank', x: 53.6, z: 74.4, value: 12, colorHex: 0xfacc15 },

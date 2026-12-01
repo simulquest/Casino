@@ -90,18 +90,26 @@ export const MEZZANINE_OBSTACLES: ObstacleBox[] = [
   // Mobilier du Foyer
   { id: 'mezz-foyer-sofa', x: 62.5, z: 2.9, halfW: 1.75, halfD: 0.65 },
   { id: 'mezz-foyer-bar', x: 79.5, z: 2.7, halfW: 2.3, halfD: 0.72 },
-  { id: 'mezz-lounge-table', x: 66.5, z: -4.8, halfW: 0.85, halfD: 0.85 },
+  { id: 'mezz-foyer-fountain', x: 70.0, z: -6.2, halfW: 0.95, halfD: 0.95 },
   // Boutique VIP de l'étage
   { id: 'mezz-vip-desk', x: 74.8, z: 2.0, halfW: 1.0, halfD: 0.5 },
   // Décor du Foyer : piano & salon lounge
   { id: 'mezz-piano', x: 85.6, z: -7.4, halfW: 1.55, halfD: 1.05 },
   { id: 'mezz-lounge-sofa2', x: 76.0, z: -7.3, halfW: 1.6, halfD: 0.65 },
-  // Salon Céleste : tables de jeu décoratives
-  { id: 'mezz-cardtable-1', x: 61.0, z: -20.0, halfW: 1.0, halfD: 1.0 },
-  { id: 'mezz-cardtable-2', x: 69.5, z: -42.0, halfW: 1.0, halfD: 1.0 },
-  // Salon Néon : bornes d'arcade décoratives
-  { id: 'mezz-slotcab-1', x: 86.5, z: -20.0, halfW: 0.55, halfD: 0.6 },
-  { id: 'mezz-slotcab-2', x: 86.5, z: -26.5, halfW: 0.55, halfD: 0.6 },
+  { id: 'mezz-lounge-table', x: 76.0, z: -5.6, halfW: 0.68, halfD: 0.68 },
+  // Salon Céleste : tables de jeu, vitrine trophées & banquette
+  { id: 'mezz-cardtable-1', x: 60.4, z: -22.5, halfW: 0.95, halfD: 0.95 },
+  { id: 'mezz-cardtable-2', x: 69.8, z: -42.0, halfW: 0.95, halfD: 0.95 },
+  { id: 'mezz-celeste-trophy', x: 59.8, z: -38.5, halfW: 0.65, halfD: 1.05 },
+  { id: 'mezz-celeste-sofa', x: 69.6, z: -13.0, halfW: 0.75, halfD: 1.45 },
+  // Salon Néon : rangée d'arcades, scène DJ & tables cocktail
+  { id: 'mezz-slotcab-1', x: 86.5, z: -18.0, halfW: 0.55, halfD: 0.6 },
+  { id: 'mezz-slotcab-2', x: 86.5, z: -23.0, halfW: 0.55, halfD: 0.6 },
+  { id: 'mezz-slotcab-3', x: 86.5, z: -35.0, halfW: 0.55, halfD: 0.6 },
+  { id: 'mezz-slotcab-4', x: 86.5, z: -40.0, halfW: 0.55, halfD: 0.6 },
+  { id: 'mezz-neon-dj', x: 80.2, z: -58.6, halfW: 3.2, halfD: 1.35 },
+  { id: 'mezz-neon-table-1', x: 75.6, z: -17.0, halfW: 0.65, halfD: 0.65 },
+  { id: 'mezz-neon-table-2', x: 75.6, z: -49.5, halfW: 0.65, halfD: 0.65 },
 ];
 
 /** Hauteur du sol (Y) à la position XZ donnée dans le secteur mezzanine, ou null si hors zone. */

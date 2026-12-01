@@ -13,8 +13,19 @@ import {
   TRACK_HALF_WIDTH,
   TRACK_LOOP_LENGTH,
   TRACK_POINTS,
+  computeTrackSplineProgress,
 } from './raceLayout';
-import { evaluateArcadeStop, evaluatePokerHand, evaluateRaceBet, evaluateWarDuel, pickRaceBetWinner, RACE_BET_RUNNERS } from './minigames';
+import {
+  evaluateArcadeStop,
+  evaluateBaccarat,
+  evaluateClawGrab,
+  evaluateCrapsRoll,
+  evaluatePokerHand,
+  evaluateRaceBet,
+  evaluateWarDuel,
+  pickRaceBetWinner,
+  RACE_BET_RUNNERS,
+} from './minigames';
 import { DRIVE_ZONES } from './raceLayout';
 
 function walkPath(points: Array<{ x: number; z: number }>, steps = 200): { x: number; z: number } {
@@ -237,8 +248,49 @@ test('a car can complete a full lap along the track without being blocked by bar
       );
       progress += stepLen;
     }
+    const remaining = Math.hypot(target.x - cur.x, target.z - cur.z);
+    assert.ok(
+      remaining < 2.2,
+      `car reached waypoint ${i % TRACK_POINTS.length} cleanly (remaining=${remaining.toFixed(2)}m)`,
+    );
   }
-  assert.ok(progress > TRACK_LOOP_LENGTH * 0.85, `car completed the lap (${progress.toFixed(1)}m / ${TRACK_LOOP_LENGTH.toFixed(0)}m)`);
+  assert.ok(progress > TRACK_LOOP_LENGTH * 0.9, `car completed the lap (${progress.toFixed(1)}m / ${TRACK_LOOP_LENGTH.toFixed(0)}m)`);
+});
+
+test('track spline progress increases monotonically around the loop and matches new mezzanine minigame payouts', () => {
+  let prev = -1;
+  for (let i = 0; i < TRACK_POINTS.length; i++) {
+    const s = computeTrackSplineProgress(TRACK_POINTS[i].x, TRACK_POINTS[i].z);
+    assert.ok(s >= prev, `spline progress monotonic at vertex ${i} (${s.toFixed(2)} >= ${prev.toFixed(2)})`);
+    prev = s;
+  }
+
+  const bacWin = evaluateBaccarat(
+    [
+      { rank: '9', value: 9, suit: '♠' },
+      { rank: '10', value: 10, suit: '♥' },
+    ],
+    [
+      { rank: '5', value: 5, suit: '♦' },
+      { rank: '2', value: 2, suit: '♣' },
+    ],
+    'player',
+    50,
+  );
+  assert.equal(bacWin.status, 'win');
+  assert.equal(bacWin.payout, 100);
+
+  const clawHit = evaluateClawGrab(0.02, 25);
+  assert.equal(clawHit.won, true);
+  assert.equal(clawHit.payout, 200);
+
+  const clawMiss = evaluateClawGrab(0.18, 25);
+  assert.equal(clawMiss.won, false);
+  assert.equal(clawMiss.payout, 0);
+
+  const crapsDouble = evaluateCrapsRoll(4, 4, 'exactDouble', 20);
+  assert.equal(crapsDouble.won, true);
+  assert.equal(crapsDouble.payout, 110);
 });
 
 test('track barriers never block the entry corridor and stay off the asphalt', () => {

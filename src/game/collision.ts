@@ -29,6 +29,15 @@ import {
   WalkableZone,
 } from './config';
 
+import {
+  ARCHITECTURAL_SLAB_BLOCKERS,
+  CameraBlocker,
+  inferArchitecturalBlockHeight,
+  isArchitecturalCameraBlockerId,
+} from './cameraSystem';
+
+export type { CameraBlocker };
+
 export const ALL_WALKABLE_ZONES: WalkableZone[] = [
   ...WALKABLE_ZONES,
   ...CITY_WALKABLE_ZONES,
@@ -43,58 +52,24 @@ export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
 ];
 
 /**
- * Blocs de collision caméra avec hauteurs inférées par identifiant.
- * Permet au raycast caméra de passer AU-DESSUS du mobilier bas tout en restant
- * bloqué par les murs pleins.
+ * Seuls les murs architecturaux et dalles d'étage bloquent la ligne de vue caméra :
+ * les bornes de jeu, meubles bas, arbres et barrières restent transparents pour la caméra.
  */
-export interface CameraBlocker {
-  x: number;
-  z: number;
-  halfW: number;
-  halfD: number;
-  y0: number;
-  h: number;
-}
-
-export function inferCameraBlockHeight(id: string): { y0: number; h: number } {
-  if (id.startsWith('mezz-corridor-wall') || id.startsWith('mezz-stairs-wall')) return { y0: 0, h: 3.8 };
-  if (id.startsWith('mezz-wall-') || id.startsWith('mezz-divider')) return { y0: 4.55, h: 4.7 };
-  if (id.startsWith('mezz-foyer-') || id.startsWith('mezz-lounge') || id.startsWith('mezz-bar')) return { y0: 4.55, h: 1.4 };
-  if (id.startsWith('mezz-vip-') || id.startsWith('mezz-piano') || id.startsWith('mezz-lounge-sofa2')) return { y0: 4.55, h: 1.5 };
-  if (id.startsWith('mezz-cardtable')) return { y0: 4.55, h: 1.6 };
-  if (id.startsWith('mezz-slotcab')) return { y0: 4.55, h: 2.0 };
-  if (id.startsWith('track-bar-')) return { y0: 0, h: 1.1 };
-  if (id.startsWith('circ-fence-') || id.startsWith('circ-road-wall')) return { y0: 0, h: 1.3 };
-  if (id.startsWith('pav-wall-')) return { y0: 0, h: 4.3 };
-  if (id.startsWith('pav-counter') || id.startsWith('pav-screen')) return { y0: 0, h: 1.5 };
-  if (id.startsWith('circ-grandstand')) return { y0: 0, h: 4.8 };
-  if (id.startsWith('booth-')) return { y0: 0, h: 2.8 };
-  if (id.startsWith('hidden-')) return { y0: 0, h: 1.0 };
-  if (id.startsWith('city-cafe-')) return { y0: 0, h: 1.4 };
-  if (id.startsWith('city-bench-')) return { y0: 0, h: 1.0 };
-  if (id.startsWith('city-tree-')) return { y0: 0, h: 2.2 };
-  if (id.startsWith('city-lamp-')) return { y0: 0, h: 4.2 };
-  if (id.includes('fountain')) return { y0: 0, h: 2.6 };
-  if (id.includes('-wall-')) return { y0: 0, h: 4.3 };
-  if (id.startsWith('bld-')) return { y0: 0, h: 9.5 };
-  if (id.startsWith('bakery-') || id.startsWith('cinema-') || id.startsWith('bank-') || id.startsWith('hotel-')) return { y0: 0, h: 1.6 };
-  if (id.startsWith('garage-') && !id.startsWith('garage-wall')) return { y0: 0, h: 2.0 };
-  if (id.startsWith('shop-')) return { y0: 0, h: 1.7 };
-  // Murs du palais, piliers, bars VIP, tour de l'horloge, etc. : hauteur pleine
-  return { y0: 0, h: 8.0 };
-}
-
-export const CAMERA_BLOCKERS: CameraBlocker[] = ALL_STATIC_OBSTACLES.map((box) => {
-  const inferred = inferCameraBlockHeight(box.id);
-  return {
-    x: box.x,
-    z: box.z,
-    halfW: box.halfW,
-    halfD: box.halfD,
-    y0: box.y0 ?? inferred.y0,
-    h: box.h ?? inferred.h,
-  };
-});
+export const CAMERA_BLOCKERS: CameraBlocker[] = [
+  ...ALL_STATIC_OBSTACLES.filter((box) => isArchitecturalCameraBlockerId(box.id)).map((box) => {
+    const inferred = inferArchitecturalBlockHeight(box.id);
+    return {
+      id: box.id,
+      x: box.x,
+      z: box.z,
+      halfW: box.halfW,
+      halfD: box.halfD,
+      y0: box.y0 ?? inferred.y0,
+      h: box.h ?? inferred.h,
+    };
+  }),
+  ...ARCHITECTURAL_SLAB_BLOCKERS,
+];
 
 export interface Vec2XZ {
   x: number;
