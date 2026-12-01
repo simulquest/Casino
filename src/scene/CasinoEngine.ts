@@ -4,6 +4,7 @@ import { soundEngine } from '../audio/soundEngine';
 import {
   ALL_STATIC_OBSTACLES,
   ALL_WALKABLE_ZONES,
+  CAMERA_BLOCKERS,
   findNearestBooth,
   findNearestHiddenChest,
   getRoomLabelAt,
@@ -26,11 +27,37 @@ import {
   WORLD_MIN_X,
   WORLD_MIN_Z,
 } from '../game/config';
-import { CITY_MAIN_ZONE, CITY_ROADS, GARAGE_BOUNDS } from '../game/cityLayout';
+import { CITY_MAIN_ZONE, GARAGE_BOUNDS, GARAGE_INTERACT_SPOT, isInsideInterior } from '../game/cityLayout';
 import { GarageCarConfig } from '../game/garage';
 import { MinimapSnapshot } from '../game/minimap';
+import {
+  MEZZANINE_DECK,
+  STAIRS,
+  MEZZ_CORRIDOR,
+  isOnMezzanineDeck,
+  MEZZANINE_FLOOR_Y,
+} from '../game/mezzanineLayout';
 import { NpcAgentState } from '../game/npcLogic';
 import { WorldPickupConfig, findNearestNpc } from '../game/pickups';
+import {
+  DRIVE_ZONES,
+  isInCircuitRegion,
+  isOnRaceTrack,
+  GATE_RADIUS,
+  GATE_TRACK_IDX,
+  RACE_LOANER,
+  RACE_LOANER_BOARD_RADIUS,
+  RACE_RACERS,
+  RACE_REWARDS,
+  RACE_START_SPOT,
+  RACE_TOTAL_LAPS,
+  TRACK_CUM_DIST,
+  TRACK_LOOP_LENGTH,
+  TRACK_POINTS,
+  RaceRacerConfig,
+} from '../game/raceLayout';
+import { getGroundYAt } from '../game/worldGround';
+import { ShopConfig, ShopEffect, findNearestShop } from '../game/shop';
 import { AmbientParticleSystem } from './ambientParticles';
 import { buildCasinoBooths, updateBoothAnimations } from './booths';
 import { buildCandyPickupSystem } from './candyPickups';
@@ -39,8 +66,10 @@ import { CarModelHandle, buildCityActors, buildStandaloneCarMesh } from './cityA
 import { buildCityWorld } from './cityWorld';
 import { CandyConfettiPool } from './confettiPool';
 import { buildHiddenChestSystem } from './hiddenChests';
+import { buildMezzanineWorld } from './mezzanine';
 import { buildNpcSystem } from './npcSystem';
 import { buildPlayerModel } from './playerModel';
+import { buildRaceWorld } from './raceWorld';
 import { createCasinoTextures } from './textures';
 
 export interface JoystickInput {
@@ -61,6 +90,27 @@ export interface DrivingHudState {
   speedKmh: number;
 }
 
+export interface RaceHudState {
+  status: 'idle' | 'countdown' | 'racing' | 'finished';
+  countdown: number;
+  lap: number;
+  totalLaps: number;
+  nextGate: number;
+  totalGates: number;
+  position: number;
+  racerCount: number;
+  timeSec: number;
+  placement: number | null;
+  reward: number;
+  standings: Array<{ name: string; isPlayer: boolean; place: number }>;
+}
+
+export interface CircuitNearState {
+  nearRaceStart: boolean;
+  nearLoaner: boolean;
+  isDriving: boolean;
+}
+
 export interface EngineCallbacks {
   initialOpenedChests?: string[];
   onNearestBoothChange: (booth: BoothConfig | null) => void;
@@ -76,6 +126,11 @@ export interface EngineCallbacks {
   onMovementHudUpdate?: (state: MovementHudState) => void;
   onRoomChange?: (roomLabel: string) => void;
   onMinimapUpdate?: (snapshot: MinimapSnapshot) => void;
+  onRaceStateChange?: (state: RaceHudState) => void;
+  onRaceFinished?: (placement: number, reward: number) => void;
+  onCircuitNearChange?: (state: CircuitNearState) => void;
+  onNearShopChange?: (shop: ShopConfig | null) => void;
+  onOpenShopRequest?: (shop: ShopConfig) => void;
 }
 
 const _moveDir = new THREE.Vector3();
@@ -88,30 +143,6 @@ const _indoorHemiSky = new THREE.Color(0xdbeafe);
 const _outdoorHemiSky = new THREE.Color(0xe0f2fe);
 const _indoorHemiGround = new THREE.Color(0x3b0a18);
 const _outdoorHemiGround = new THREE.Color(0x283630);
-
-function getGroundYAt(x: number, z: number): number {
-  if (z <= 37.05) return 0;
-  if (
-    x >= GARAGE_BOUNDS.minX &&
-    x <= GARAGE_BOUNDS.maxX &&
-    z >= GARAGE_BOUNDS.minZ &&
-    z <= GARAGE_BOUNDS.maxZ
-  ) {
-    return 0.112;
-  }
-  if (x >= GARAGE_BOUNDS.doorMinX - 0.3 && x <= GARAGE_BOUNDS.doorMaxX + 0.3 && z > GARAGE_BOUNDS.maxZ && z <= 51.0) {
-    return 0.085;
-  }
-  for (let i = 0; i < CITY_ROADS.length; i++) {
-    const r = CITY_ROADS[i];
-    if (Math.abs(x - r.x) <= r.width * 0.5 && Math.abs(z - r.z) <= r.depth * 0.5) {
-      return 0.02;
-    }
-  }
-  if (z < 50.8 && Math.abs(x) < 14) return 0.092;
-  if (Math.abs(x) <= 12.5 && z >= 65.5 && z <= 90.5) return 0.095;
-  return 0.08;
-}
 
 function isSoftwareRendererContext(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
@@ -151,6 +182,8 @@ export class CasinoEngine {
   private readonly room: ReturnType<typeof buildCasinoRoom>;
   private readonly cityWorld: ReturnType<typeof buildCityWorld>;
   private readonly cityActors: ReturnType<typeof buildCityActors>;
+  private readonly mezzWorld: ReturnType<typeof buildMezzanineWorld>;
+  private readonly raceWorld: ReturnType<typeof buildRaceWorld>;
   private readonly boothsResult: ReturnType<typeof buildCasinoBooths>;
   private readonly hiddenChests: ReturnType<typeof buildHiddenChestSystem>;
   private readonly candyPickups: ReturnType<typeof buildCandyPickupSystem>;
@@ -181,8 +214,8 @@ export class CasinoEngine {
   private baseFov = 48;
 
   private cameraYaw = 0;
-  private cameraPitch = 0.78;
-  private cameraDistance = 10.6;
+  private cameraPitch = 0.72;
+  private cameraDistance = 9.4;
   private isDraggingCamera = false;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -211,7 +244,34 @@ export class CasinoEngine {
     wheelPhase: number;
   } | null = null;
   private isDrivingCar = false;
+  private loanerBoarded = false;
+  private buffs = {
+    sprintDrainUntil: -1,
+    sprintDrainMult: 1,
+    dashCdUntil: -1,
+    dashCdMult: 1,
+    speedUntil: -1,
+    speedMult: 1,
+  };
+  private lastNearShop: ShopConfig | null = null;
+  private lastNearShopSig = '';
   private lastDrivingSig = '';
+  private raceStatus: 'idle' | 'countdown' | 'racing' | 'finished' = 'idle';
+  private raceCountdown = 0;
+  private raceTime = 0;
+  private raceLap = 1;
+  private raceGateIdx = 1; // prochaine porte à franchir (cycle 1..7 puis 0)
+  private racePosition = 4;
+  private racePlacement: number | null = null;
+  private raceFinishTimer = 0;
+  private raceAICars: Array<{
+    config: RaceRacerConfig;
+    handle: CarModelHandle;
+    trackIdx: number;
+    progressDist: number;
+    speed: number;
+  }> = [];
+  private lastCircuitSig = '';
   private lastRoomLabel = '';
   private wasOutdoors = false;
   private minimapTimer = 0;
@@ -307,6 +367,12 @@ export class CasinoEngine {
 
     this.cityActors = buildCityActors();
     this.scene.add(this.cityActors.group);
+
+    this.mezzWorld = buildMezzanineWorld();
+    this.scene.add(this.mezzWorld.group);
+
+    this.raceWorld = buildRaceWorld();
+    this.scene.add(this.raceWorld.group);
 
     this.boothsResult = buildCasinoBooths();
     this.scene.add(this.boothsResult.group);
@@ -412,7 +478,8 @@ export class CasinoEngine {
     }
 
     this.dashTimer = 0.23;
-    this.dashCooldown = 1.35;
+    const cdMult = this.buffs.dashCdUntil > this.elapsed ? this.buffs.dashCdMult : 1;
+    this.dashCooldown = 1.35 * cdMult;
     soundEngine.playDash();
     this.confetti.burst(this.playerPos.x, 0.9, this.playerPos.z, 12);
   }
@@ -422,6 +489,11 @@ export class CasinoEngine {
       this.scene.remove(this.playerCar.handle.root);
       this.playerCar.handle.dispose();
       this.playerCar = null;
+    }
+    if (this.loanerBoarded) {
+      // La monoplace prêtée réapparaît à son emplacement d'origine
+      this.loanerBoarded = false;
+      this.raceWorld.loanerCar.root.visible = true;
     }
     const handle = buildStandaloneCarMesh(car.style, car.colorHex);
     const sx = GARAGE_BOUNDS.spawnX;
@@ -447,7 +519,7 @@ export class CasinoEngine {
     this.playerYaw = startYaw;
     this.cameraYaw = Math.PI / 2; // Chase camera behind the car looking West
     this.cameraPitch = 0.34;
-    this.cameraDistance = 13.5;
+    this.cameraDistance = 12.0;
 
     if (this.lastNearGarage) {
       this.lastNearGarage = false;
@@ -456,6 +528,408 @@ export class CasinoEngine {
     this.confetti.burst(sx, 1.3, sz, 24);
     soundEngine.playTeleport();
     this.syncDrivingHud(true);
+    this.emitMinimapSnapshot();
+  }
+
+  /** Monte dans la monoplace prêtée au pied du circuit. */
+  public boardRaceLoaner(): void {
+    if (this.screenState !== 'playing' || this.movementBlocked) return;
+    if (this.loanerBoarded || this.isDrivingCar || !this.isNearLoaner()) return;
+
+    if (this.playerCar) {
+      this.scene.remove(this.playerCar.handle.root);
+      this.playerCar.handle.dispose();
+      this.playerCar = null;
+    }
+
+    const handle = buildStandaloneCarMesh(RACE_LOANER.config.style, RACE_LOANER.config.colorHex);
+    const sx = RACE_LOANER.spot.x;
+    const sz = RACE_LOANER.spot.z;
+    const startYaw = RACE_LOANER.spot.yaw;
+    handle.root.position.set(sx, getGroundYAt(sx, sz), sz);
+    handle.root.rotation.y = startYaw;
+    handle.root.scale.setScalar(1.04);
+    this.scene.add(handle.root);
+
+    this.raceWorld.loanerCar.root.visible = false;
+    this.loanerBoarded = true;
+    this.playerCar = {
+      config: RACE_LOANER.config,
+      handle,
+      x: sx,
+      z: sz,
+      yaw: startYaw,
+      speed: 0,
+      wheelPhase: 0,
+    };
+    this.isDrivingCar = true;
+    this.player.root.visible = false;
+    this.playerPos.x = sx;
+    this.playerPos.z = sz;
+    this.playerYaw = startYaw;
+    this.cameraYaw = Math.PI; // Caméra derrière la voiture, regard vers le sud
+    this.cameraPitch = 0.34;
+    this.cameraDistance = 12.0;
+
+    this.confetti.burst(sx, 1.3, sz, 20);
+    soundEngine.playTeleport();
+    this.syncDrivingHud(true);
+    this.emitCircuitNear(true);
+    this.emitMinimapSnapshot();
+  }
+
+  public isNearRaceStart(): boolean {
+    return (
+      Math.hypot(this.playerPos.x - RACE_START_SPOT.x, this.playerPos.z - RACE_START_SPOT.z) <=
+      RACE_START_SPOT.radius
+    );
+  }
+
+  public isNearLoaner(): boolean {
+    return (
+      !this.loanerBoarded &&
+      Math.hypot(this.playerPos.x - RACE_LOANER.spot.x, this.playerPos.z - RACE_LOANER.spot.z) <=
+        RACE_LOANER_BOARD_RADIUS
+    );
+  }
+
+  public startRaceCountdown(): void {
+    if (this.raceStatus !== 'idle' || !this.isDrivingCar || !this.isNearRaceStart()) return;
+    this.raceStatus = 'countdown';
+    this.raceCountdown = 3.6;
+    this.raceTime = 0;
+    this.raceLap = 1;
+    this.raceGateIdx = 1;
+    this.racePosition = 4;
+    this.racePlacement = null;
+    this.raceFinishTimer = 0;
+
+    // Nettoie d'éventuelles IA d'une course précédente
+    this.clearRaceAICars();
+
+    // Grille de départ : 3 IA devant, le joueur 4e (direction ouest)
+    const gridSlots: Array<{ x: number; z: number }> = [
+      { x: 6, z: 176.6 },
+      { x: 12, z: 179.4 },
+      { x: 18, z: 176.6 },
+    ];
+    RACE_RACERS.forEach((cfg, i) => {
+      const handle = buildStandaloneCarMesh(cfg.style, cfg.colorHex);
+      const slot = gridSlots[i];
+      handle.root.position.set(slot.x, getGroundYAt(slot.x, slot.z), slot.z);
+      handle.root.rotation.y = -Math.PI / 2;
+      handle.root.scale.setScalar(1.04);
+      this.scene.add(handle.root);
+      this.raceAICars.push({
+        config: cfg,
+        handle,
+        trackIdx: 0,
+        progressDist: -slot.x,
+        speed: cfg.pace,
+      });
+    });
+
+    // Le joueur se place en 4e position de grille
+    if (this.playerCar) {
+      this.playerCar.x = 24;
+      this.playerCar.z = 179.4;
+      this.playerCar.yaw = -Math.PI / 2;
+      this.playerCar.speed = 0;
+      this.playerCar.handle.root.position.set(24, getGroundYAt(24, 179.4), 179.4);
+      this.playerCar.handle.root.rotation.y = -Math.PI / 2;
+      this.playerPos.x = 24;
+      this.playerPos.z = 179.4;
+      this.playerYaw = -Math.PI / 2;
+      this.cameraYaw = -Math.PI / 2 + Math.PI; // derrière la voiture
+      this.cameraPitch = 0.34;
+    }
+
+    soundEngine.playClick();
+    this.emitRaceHud(true);
+  }
+
+  private clearRaceAICars(): void {
+    for (const ai of this.raceAICars) {
+      this.scene.remove(ai.handle.root);
+      ai.handle.dispose();
+    }
+    this.raceAICars = [];
+  }
+
+  public resetRace(): void {
+    this.raceStatus = 'idle';
+    this.raceCountdown = 0;
+    this.raceTime = 0;
+    this.raceLap = 1;
+    this.raceGateIdx = 1;
+    this.racePlacement = null;
+    this.raceFinishTimer = 0;
+    this.raceStandings = [];
+    this.raceWorld.setGateBeacon(null);
+    this.raceWorld.setStartLights('off');
+    this.clearRaceAICars();
+    this.emitRaceHud(true);
+  }
+
+  private playerRaceProgressDist(): number {
+    // distance cumulée de la dernière porte franchie + fraction vers la suivante
+    const lastGate = (this.raceGateIdx + GATE_TRACK_IDX.length - 1) % GATE_TRACK_IDX.length;
+    const nextGate = this.raceGateIdx;
+    const lastIdx = GATE_TRACK_IDX[lastGate];
+    const nextIdx = GATE_TRACK_IDX[nextGate];
+    const lastCum = TRACK_CUM_DIST[lastIdx];
+    let nextCum = TRACK_CUM_DIST[nextIdx];
+    if (nextIdx <= lastIdx) nextCum = TRACK_LOOP_LENGTH; // passage par la ligne
+    const gate = TRACK_POINTS[lastIdx];
+    const dist = Math.hypot(this.playerPos.x - gate.x, this.playerPos.z - gate.z);
+    const segLen = Math.max(1, nextCum - lastCum);
+    const frac = Math.max(0, Math.min(1, 1 - dist / Math.max(1, GATE_RADIUS * 1.4)));
+    return (this.raceLap - 1) * TRACK_LOOP_LENGTH + lastCum + frac * segLen * 0.4;
+  }
+
+  private updateRace(dt: number): void {
+    if (this.raceStatus === 'idle') return;
+
+    if (this.raceStatus === 'countdown') {
+      const before = Math.ceil(this.raceCountdown);
+      this.raceCountdown -= dt;
+      const after = Math.ceil(this.raceCountdown);
+      if (after !== before && after > 0) {
+        soundEngine.playTick(1 + (3 - after) * 0.15);
+      }
+      if (this.raceCountdown <= 0) {
+        this.raceStatus = 'racing';
+        soundEngine.playDash();
+        soundEngine.playWin(false);
+        this.emitRaceHud(true);
+      } else {
+        this.raceWorld.setStartLights(this.raceCountdown > 2.4 ? 'red' : 'amber');
+        const firstGate = TRACK_POINTS[GATE_TRACK_IDX[this.raceGateIdx]];
+        this.raceWorld.setGateBeacon(firstGate.x, firstGate.z);
+        this.emitRaceHud(false);
+      }
+      return;
+    }
+
+    this.raceTime += dt;
+    this.raceWorld.setStartLights(this.raceTime < 2.5 ? 'green' : 'off');
+
+    // --- IA : progression le long de la boucle ---
+    const playerProgress = this.playerRaceProgressDist();
+    for (const ai of this.raceAICars) {
+      const target = TRACK_POINTS[(ai.trackIdx + 1) % TRACK_POINTS.length];
+      const cur = TRACK_POINTS[ai.trackIdx % TRACK_POINTS.length];
+      const dx = target.x - cur.x;
+      const dz = target.z - cur.z;
+      const segLen = Math.hypot(dx, dz) || 1;
+      // Ralentissement dans les virages (angle entre segments)
+      const nextTarget = TRACK_POINTS[(ai.trackIdx + 2) % TRACK_POINTS.length];
+      const d2x = nextTarget.x - target.x;
+      const d2z = nextTarget.z - target.z;
+      const dot = (dx * d2x + dz * d2z) / (segLen * (Math.hypot(d2x, d2z) || 1));
+      const cornerFactor = 0.62 + 0.38 * Math.max(0, dot);
+      // Élastique : rattrape si loin derrière le joueur, lève le pied si loin devant
+      const diff = playerProgress - ai.progressDist;
+      const rubber = Math.max(0.86, Math.min(1.16, 1 + diff * 0.02));
+      const step = ai.speed * cornerFactor * rubber * dt;
+      ai.progressDist += step;
+
+      // Avance vers le point suivant
+      const targetDist = Math.hypot(target.x - ai.handle.root.position.x, target.z - ai.handle.root.position.z);
+      if (targetDist < 2.2) {
+        ai.trackIdx = (ai.trackIdx + 1) % TRACK_POINTS.length;
+      }
+      const dirX = (target.x - ai.handle.root.position.x) / (targetDist || 1);
+      const dirZ = (target.z - ai.handle.root.position.z) / (targetDist || 1);
+      const nx = ai.handle.root.position.x + dirX * step;
+      const nz = ai.handle.root.position.z + dirZ * step;
+      const desiredYaw = Math.atan2(dirX, dirZ);
+      let dyaw = desiredYaw - ai.handle.root.rotation.y;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      ai.handle.root.rotation.y += dyaw * Math.min(1, 7 * dt);
+      ai.handle.root.position.set(nx, getGroundYAt(nx, nz), nz);
+      for (const wheel of ai.handle.wheels) {
+        wheel.rotation.x += (step / 0.34);
+      }
+
+      // Évitement doux avec la voiture du joueur
+      if (this.playerCar && this.raceStatus === 'racing') {
+        const pdx = this.playerCar.x - nx;
+        const pdz = this.playerCar.z - nz;
+        const pd = Math.hypot(pdx, pdz);
+        if (pd > 0.001 && pd < 2.7) {
+          const push = (2.7 - pd) * 0.55;
+          this.playerCar.x += (pdx / pd) * push;
+          this.playerCar.z += (pdz / pd) * push;
+          this.playerCar.speed *= 0.9;
+        }
+      }
+    }
+
+    if (this.raceStatus !== 'racing') {
+      if (this.raceStatus === 'finished') {
+        // Les résultats restent affichés quelques secondes, puis la course se réinitialise
+        this.raceFinishTimer -= dt;
+        if (this.raceFinishTimer <= 0) {
+          this.resetRace();
+          return;
+        }
+      }
+      this.emitRaceHud(false);
+      return;
+    }
+
+    // --- Franchissement des portes du joueur ---
+    const nextGateIdx = GATE_TRACK_IDX[this.raceGateIdx];
+    const gate = TRACK_POINTS[nextGateIdx];
+    this.raceWorld.setGateBeacon(gate.x, gate.z);
+    const gateDist = Math.hypot(this.playerPos.x - gate.x, this.playerPos.z - gate.z);
+    if (gateDist <= GATE_RADIUS) {
+      if (this.raceGateIdx === 0) {
+        this.raceLap += 1;
+        if (this.raceLap > RACE_TOTAL_LAPS) {
+          this.finishRace();
+          return;
+        }
+        soundEngine.playTick(1.4);
+      } else {
+        soundEngine.playTick(1.0);
+      }
+      this.raceGateIdx = (this.raceGateIdx + 1) % GATE_TRACK_IDX.length;
+    }
+
+    // --- Classement ---
+    const entries: Array<{ progress: number }> = this.raceAICars.map((ai) => ({ progress: ai.progressDist }));
+    entries.push({ progress: playerProgress });
+    entries.sort((a, b) => b.progress - a.progress);
+    const playerRank = entries.findIndex((e) => e.progress === playerProgress) + 1;
+    this.racePosition = Math.max(1, Math.min(4, playerRank || 4));
+
+    this.raceHudEmitTimer -= dt;
+    if (this.raceHudEmitTimer <= 0) {
+      this.raceHudEmitTimer = 0.12;
+      this.emitRaceHud(false);
+    }
+  }
+
+  private raceHudEmitTimer = 0;
+  private raceStandings: Array<{ name: string; isPlayer: boolean; place: number }> = [];
+
+  private finishRace(): void {
+    this.raceStatus = 'finished';
+    this.racePlacement = this.racePosition;
+    this.raceFinishTimer = 4.5;
+    this.raceWorld.setStartLights('off');
+    this.raceWorld.setGateBeacon(null);
+    const reward = RACE_REWARDS[Math.max(0, Math.min(RACE_REWARDS.length - 1, this.racePosition - 1))];
+    soundEngine.playWin(this.racePosition === 1);
+    this.confetti.burst(this.playerPos.x, 1.6, this.playerPos.z, this.racePosition === 1 ? 40 : 22);
+
+    // Classement figé au moment du passage de la ligne
+    const entries: Array<{ progress: number; name: string; isPlayer: boolean }> = this.raceAICars.map((ai) => ({
+      progress: ai.progressDist,
+      name: ai.config.name,
+      isPlayer: false,
+    }));
+    entries.push({ progress: this.playerRaceProgressDist(), name: 'Vous', isPlayer: true });
+    entries.sort((a, b) => b.progress - a.progress);
+    this.raceStandings = entries.map((e, idx) => ({ name: e.name, isPlayer: e.isPlayer, place: idx + 1 }));
+
+    this.callbacks.onRaceFinished?.(this.racePosition, reward);
+    this.emitRaceHud(true);
+  }
+
+  private emitRaceHud(force: boolean): void {
+    if (!this.callbacks.onRaceStateChange) return;
+    if (!force && this.raceStatus === 'idle') return;
+    this.callbacks.onRaceStateChange({
+      status: this.raceStatus,
+      countdown: Math.max(0, Math.ceil(this.raceCountdown)),
+      lap: Math.min(this.raceLap, RACE_TOTAL_LAPS),
+      totalLaps: RACE_TOTAL_LAPS,
+      nextGate: this.raceGateIdx + 1,
+      totalGates: GATE_TRACK_IDX.length,
+      position: this.racePosition,
+      racerCount: this.raceAICars.length + 1,
+      timeSec: Math.round(this.raceTime * 10) / 10,
+      placement: this.racePlacement,
+      reward: this.racePlacement !== null ? RACE_REWARDS[Math.max(0, Math.min(RACE_REWARDS.length - 1, this.racePlacement - 1))] : 0,
+      standings: this.raceStandings,
+    });
+  }
+
+  private emitCircuitNear(force = false): void {
+    const nearRaceStart = this.isNearRaceStart();
+    const nearLoaner = this.isNearLoaner();
+    const sig = `${nearRaceStart ? 1 : 0}|${nearLoaner ? 1 : 0}|${this.isDrivingCar ? 1 : 0}`;
+    if (force || sig !== this.lastCircuitSig) {
+      this.lastCircuitSig = sig;
+      this.callbacks.onCircuitNearChange?.({
+        nearRaceStart,
+        nearLoaner,
+        isDriving: this.isDrivingCar,
+      });
+    }
+  }
+
+  /** Applique l'effet d'un objet acheté en boutique (boosts temporaires). */
+  public applyShopEffect(effect: ShopEffect): void {
+    const now = this.elapsed;
+    switch (effect.kind) {
+      case 'stamina-refill':
+        this.stamina = 100;
+        this.sprintExhausted = false;
+        this.buffs.sprintDrainUntil = now + effect.seconds;
+        this.buffs.sprintDrainMult = effect.sprintDrainMult;
+        break;
+      case 'dash-cooldown':
+        this.buffs.dashCdUntil = now + effect.seconds;
+        this.buffs.dashCdMult = effect.mult;
+        break;
+      case 'speed-boost':
+        this.buffs.speedUntil = now + effect.seconds;
+        this.buffs.speedMult = effect.mult;
+        break;
+      case 'full-rest':
+        this.stamina = 100;
+        this.sprintExhausted = false;
+        this.buffs.sprintDrainUntil = now + effect.seconds;
+        this.buffs.sprintDrainMult = 0.6;
+        this.buffs.speedUntil = now + effect.seconds;
+        this.buffs.speedMult = 1.15;
+        break;
+      case 'perk':
+      case 'lottery':
+        // Gérés côté App (progression / tirage)
+        break;
+    }
+    this.confetti.burst(this.playerPos.x, 1.1, this.playerPos.z, 10);
+  }
+
+  /** Debug/QA : téléporte le joueur à pied vers une position donnée. */
+  public debugPlacePlayer(x: number, z: number): void {
+    if (this.isDrivingCar) this.toggleBoardOrExitCar();
+    this.playerPos.x = x;
+    this.playerPos.z = z;
+    const ground = getGroundYAt(x, z);
+    this.player.root.position.set(x, ground, z);
+    this.emitMinimapSnapshot();
+  }
+
+  /** Debug/QA : place la voiture du joueur à une position donnée (cap ouest). */
+  public debugPlaceCar(x: number, z: number): void {
+    if (!this.playerCar || !this.isDrivingCar) return;
+    this.playerCar.x = x;
+    this.playerCar.z = z;
+    this.playerCar.yaw = -Math.PI / 2;
+    this.playerCar.speed = 0;
+    this.playerCar.handle.root.position.set(x, getGroundYAt(x, z), z);
+    this.playerCar.handle.root.rotation.y = this.playerCar.yaw;
+    this.playerPos.x = x;
+    this.playerPos.z = z;
+    this.playerYaw = this.playerCar.yaw;
+    this.cameraYaw = Math.PI / 2;
     this.emitMinimapSnapshot();
   }
 
@@ -532,6 +1006,16 @@ export class CasinoEngine {
       tz = 50.0;
       this.playerYaw = Math.PI; // Face north right inside the open Garage bay!
       this.cameraYaw = 0;
+    } else if (zoneId === 'mezzanine') {
+      tx = 70.0;
+      tz = -2.0;
+      this.playerYaw = Math.PI; // Face north toward the Foyer & salons
+      this.cameraYaw = 0;
+    } else if (zoneId === 'circuit') {
+      tx = 0;
+      tz = 127.0;
+      this.playerYaw = 0; // Face south toward the Circuit Vitesse Bonbon
+      this.cameraYaw = 0; // Caméra au sud (évite la Tour de l'Horloge)
     } else {
       const zone = WALKABLE_ZONES.find((z) => z.id === zoneId && !z.id.startsWith('corridor'));
       if (!zone) return false;
@@ -572,18 +1056,23 @@ export class CasinoEngine {
       this.cameraPitch = 0.34;
       this.cameraDistance = 14.2;
     } else {
-      this.cameraPitch = 0.78;
-      this.cameraDistance = 10.6;
+      this.cameraPitch = 0.72;
+      this.cameraDistance = 9.4;
     }
     const hd = Math.cos(this.cameraPitch) * this.cameraDistance;
     const vd = Math.sin(this.cameraPitch) * this.cameraDistance;
+    const tpOnDeck = isOnMezzanineDeck(safe.x, safe.z);
     const snapCam = this.clampCameraToPalace(
       safe.x + Math.sin(this.cameraYaw) * hd,
-      outdoors ? 1.3 + vd * 1.1 : Math.min(WALL_HEIGHT - 0.65, 1.1 + vd),
+      tpOnDeck
+        ? MEZZANINE_FLOOR_Y + 1.25 + vd * 0.9
+        : outdoors
+          ? 1.3 + vd * 1.1
+          : Math.min(WALL_HEIGHT - 0.65, 1.1 + vd),
       safe.z + Math.cos(this.cameraYaw) * hd,
     );
     this.camera.position.set(snapCam.x, snapCam.y, snapCam.z);
-    _camLookCurrent.set(safe.x, outdoors ? 2.0 : 1.05, safe.z);
+    _camLookCurrent.set(safe.x, tpOnDeck ? MEZZANINE_FLOOR_Y + 1.05 : outdoors ? 2.0 : 1.05, safe.z);
     this.camera.lookAt(_camLookCurrent);
 
     this.confetti.burst(safe.x, gy + 1.4, safe.z, 26);
@@ -637,13 +1126,18 @@ export class CasinoEngine {
       this.playerCar.handle.dispose();
       this.playerCar = null;
     }
+    if (this.loanerBoarded) {
+      this.loanerBoarded = false;
+      this.raceWorld.loanerCar.root.visible = true;
+    }
+    this.resetRace();
     this.player.root.visible = true;
     this.syncDrivingHud(true);
     this.playerPos.x = PLAYER_SPAWN.x;
     this.playerPos.z = PLAYER_SPAWN.z;
     this.playerYaw = PLAYER_SPAWN.rotationY;
     this.cameraYaw = 0;
-    this.cameraPitch = 0.78;
+    this.cameraPitch = 0.72;
     this.player.root.position.set(this.playerPos.x, 0, this.playerPos.z);
     this.player.root.rotation.y = this.playerYaw;
     const roomLabel = getRoomLabelAt(this.playerPos);
@@ -663,6 +1157,17 @@ export class CasinoEngine {
       cityCars: this.cityActors.cars.map((c) => ({ x: c.x, z: c.z })),
       playerCarPos: this.playerCar ? { x: this.playerCar.x, z: this.playerCar.z } : null,
       nearestBoothId: this.lastNearestId,
+      racers: this.raceAICars.map((ai) => ({
+        x: ai.handle.root.position.x,
+        z: ai.handle.root.position.z,
+      })),
+      nextGate:
+        this.raceStatus === 'racing' || this.raceStatus === 'countdown'
+          ? {
+              x: TRACK_POINTS[GATE_TRACK_IDX[this.raceGateIdx]].x,
+              z: TRACK_POINTS[GATE_TRACK_IDX[this.raceGateIdx]].z,
+            }
+          : null,
     });
   }
 
@@ -690,11 +1195,19 @@ export class CasinoEngine {
   };
 
   private triggerContextInteract(): void {
-    if (this.isDrivingCar) return;
-    const candidates: Array<{ type: 'booth' | 'chest' | 'npc' | 'garage'; dist: number }> = [];
+    if (this.isDrivingCar) {
+      // En voiture : la touche E lance le départ de course à la ligne
+      if (this.isNearRaceStart()) {
+        this.startRaceCountdown();
+      }
+      return;
+    }
+    const candidates: Array<{ type: 'booth' | 'chest' | 'npc' | 'garage' | 'loaner' | 'shop'; dist: number }> = [];
     if (this.lastNearestId) candidates.push({ type: 'booth', dist: this.lastNearestDist });
     if (this.lastNearestChestId) candidates.push({ type: 'chest', dist: this.lastNearestChestDist });
     if (this.lastNearGarage) candidates.push({ type: 'garage', dist: 0.4 });
+    if (this.lastNearShop) candidates.push({ type: 'shop', dist: 0.42 });
+    if (this.isNearLoaner()) candidates.push({ type: 'loaner', dist: 0.45 });
     if (this.lastNearestNpcId) candidates.push({ type: 'npc', dist: this.lastNearestNpcDist + 0.35 });
     candidates.sort((a, b) => a.dist - b.dist);
 
@@ -703,6 +1216,14 @@ export class CasinoEngine {
 
     if (best.type === 'garage') {
       this.callbacks.onOpenGarageRequest?.();
+      return;
+    }
+    if (best.type === 'loaner') {
+      this.boardRaceLoaner();
+      return;
+    }
+    if (best.type === 'shop' && this.lastNearShop) {
+      this.callbacks.onOpenShopRequest?.(this.lastNearShop);
       return;
     }
     if (best.type === 'booth' && this.lastNearestId) {
@@ -892,11 +1413,49 @@ export class CasinoEngine {
     const px = this.playerPos.x;
     const pz = this.playerPos.z;
 
+    // Étage Mezzanine — plateau surélevé
+    if (isOnMezzanineDeck(px, pz)) {
+      const cx = THREE.MathUtils.clamp(rawCamX, MEZZANINE_DECK.minX + 1.1, MEZZANINE_DECK.maxX - 1.0);
+      const cz = THREE.MathUtils.clamp(rawCamZ, MEZZANINE_DECK.minZ + 1.0, MEZZANINE_DECK.maxZ - 1.0);
+      const cy = THREE.MathUtils.clamp(
+        Math.max(rawCamY, MEZZANINE_FLOOR_Y + 1.5),
+        MEZZANINE_FLOOR_Y + 1.35,
+        8.75,
+      );
+      return { x: cx, y: cy, z: cz };
+    }
+
+    // Galerie Montante & Grand Escalier (couloir étroit montant)
+    if (px >= MEZZ_CORRIDOR.minX - 0.3 && px <= STAIRS.maxX + 0.3 && Math.abs(pz) <= 4.6 && pz <= 37.0) {
+      const cx = THREE.MathUtils.clamp(rawCamX, MEZZ_CORRIDOR.minX + 0.8, STAIRS.maxX - 0.5);
+      const cz = THREE.MathUtils.clamp(rawCamZ, -3.5, 3.5);
+      const ground = getGroundYAt(px, pz);
+      const cy = THREE.MathUtils.clamp(rawCamY, ground + 0.9, ground + 3.9);
+      return { x: cx, y: cy, z: cz };
+    }
+
     // Outside in Candy City: free twilight camera above ground, keeping clear of Casino facade & Garage roof
     if (pz > 37.0) {
+      // Circuit Vitesse Bonbon (au sud de Candy City)
+      if (pz > 122.8) {
+        const cx = THREE.MathUtils.clamp(rawCamX, -51.0, 51.0);
+        const cz = THREE.MathUtils.clamp(rawCamZ, 124.6, 187.0);
+        const cy = Math.max(2.4, rawCamY);
+        return { x: cx, y: cy, z: cz };
+      }
+
       let cx = THREE.MathUtils.clamp(rawCamX, -82, 82);
       let cz = THREE.MathUtils.clamp(rawCamZ, 34, 132);
       let cy = Math.max(2.4, rawCamY);
+
+      // Intérieurs visitables (Pâtisserie, Cinéma, Banque, Hôtel) : caméra basse confinée
+      const interior = isInsideInterior({ x: px, z: pz });
+      if (interior) {
+        cx = THREE.MathUtils.clamp(cx, interior.minX + 0.9, interior.maxX - 0.9);
+        cz = THREE.MathUtils.clamp(cz, interior.minZ + 0.9, interior.maxZ - 0.9);
+        cy = Math.min(cy, 3.0);
+        return { x: cx, y: cy, z: cz };
+      }
 
       // Keep camera line-of-sight clear inside walk-in Garage Candy Motors
       if (px >= GARAGE_BOUNDS.minX - 0.5 && px <= GARAGE_BOUNDS.maxX + 0.5 && pz >= 38.0 && pz <= GARAGE_BOUNDS.maxZ + 0.2) {
@@ -1002,6 +1561,8 @@ export class CasinoEngine {
 
     this.confetti.update(dt);
     this.cityWorld.update(this.elapsed);
+    this.mezzWorld.update(this.elapsed);
+    this.raceWorld.update(this.elapsed);
 
     if (this.screenState === 'title') {
       const tourAngle = this.elapsed * 0.16;
@@ -1058,10 +1619,14 @@ export class CasinoEngine {
         const handbrake = this.keysHeld.has('Space');
         const wantsTurbo =
           this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.sprintJoystick;
+        const raceHoldsCar = this.raceStatus === 'countdown';
 
-        if (wantsTurbo && Math.abs(rawThrottle) > 0.1 && !this.sprintExhausted && this.stamina > 0.5) {
+        if (raceHoldsCar) {
+          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-9 * dt));
+        } else if (wantsTurbo && Math.abs(rawThrottle) > 0.1 && !this.sprintExhausted && this.stamina > 0.5) {
           isSprinting = true;
-          this.stamina = Math.max(0, this.stamina - 24 * dt);
+          const drainMultDriving = this.buffs.sprintDrainUntil > this.elapsed ? this.buffs.sprintDrainMult : 1;
+          this.stamina = Math.max(0, this.stamina - 24 * dt * drainMultDriving);
           if (this.stamina <= 0.1) this.sprintExhausted = true;
         } else {
           this.stamina = Math.min(100, this.stamina + 22 * dt);
@@ -1103,10 +1668,10 @@ export class CasinoEngine {
             ALL_STATIC_OBSTACLES,
             undefined,
             undefined,
-            [CITY_MAIN_ZONE],
+            [CITY_MAIN_ZONE, ...DRIVE_ZONES],
           );
-          cx = THREE.MathUtils.clamp(next.x, CITY_MAIN_ZONE.minX + 1.4, CITY_MAIN_ZONE.maxX - 1.4);
-          cz = THREE.MathUtils.clamp(next.z, 39.2, CITY_MAIN_ZONE.maxZ - 1.4);
+          cx = next.x;
+          cz = next.z;
         }
 
         // Gentle traffic car separation so player car doesn't lock onto traffic
@@ -1125,7 +1690,17 @@ export class CasinoEngine {
 
         const moved = Math.hypot(cx - car.x, cz - car.z);
         if (Math.abs(stepDist) > 0.05 && moved < Math.abs(stepDist) * 0.35) {
-          car.speed *= 0.45;
+          // Contact mur : pénalité douce (la voiture glisse au lieu de caler)
+          car.speed *= this.raceStatus === 'racing' ? 0.62 : 0.45;
+        }
+
+        // Pelouse lente : hors piste sur le circuit, la voiture est freinée
+        if (
+          this.raceStatus === 'racing' &&
+          isInCircuitRegion(car.x, car.z) &&
+          !isOnRaceTrack(car.x, car.z)
+        ) {
+          car.speed = Math.min(car.speed, 8.5);
         }
 
         car.x = cx;
@@ -1169,7 +1744,8 @@ export class CasinoEngine {
 
         if (wantsSprint && moveMag > 0.08 && !this.sprintExhausted && this.stamina > 0.5) {
           isSprinting = true;
-          this.stamina = Math.max(0, this.stamina - 28 * dt);
+          const drainMultFoot = this.buffs.sprintDrainUntil > this.elapsed ? this.buffs.sprintDrainMult : 1;
+          this.stamina = Math.max(0, this.stamina - 28 * dt * drainMultFoot);
           if (this.stamina <= 0.1) {
             this.sprintExhausted = true;
           }
@@ -1180,7 +1756,8 @@ export class CasinoEngine {
           }
         }
 
-        const maxSpeed = this.dashTimer > 0 ? 19.5 : isSprinting ? 12.2 : 7.6;
+        const speedMult = this.buffs.speedUntil > this.elapsed ? this.buffs.speedMult : 1;
+        const maxSpeed = (this.dashTimer > 0 ? 19.5 : isSprinting ? 12.2 : 7.6) * speedMult;
 
         if (this.dashTimer > 0 || moveMag > 0.06) {
           if (this.dashTimer > 0) {
@@ -1289,6 +1866,17 @@ export class CasinoEngine {
       this.callbacks.onNearGarageChange?.(nearGarage);
     }
 
+    const nearShop = !this.isDrivingCar ? findNearestShop(this.playerPos) : null;
+    const nearShopName = nearShop?.shop.id ?? '';
+    if (nearShopName !== this.lastNearShopSig) {
+      this.lastNearShopSig = nearShopName;
+      this.lastNearShop = nearShop?.shop ?? null;
+      this.callbacks.onNearShopChange?.(this.lastNearShop);
+    }
+
+    this.updateRace(dt);
+    this.emitCircuitNear();
+
     const nearest = findNearestBooth(this.playerPos, BOOTHS);
     const nearestId = nearest ? nearest.booth.id : null;
     this.lastNearestDist = nearest ? nearest.distance : Infinity;
@@ -1374,19 +1962,95 @@ export class CasinoEngine {
     const horizDist = Math.cos(this.cameraPitch) * this.cameraDistance;
     const vertDist = Math.sin(this.cameraPitch) * this.cameraDistance;
 
-    const clamped = this.clampCameraToPalace(
-      this.playerPos.x + Math.sin(this.cameraYaw) * horizDist,
-      isOutdoors ? 1.3 + vertDist * 1.1 : Math.min(WALL_HEIGHT - 0.65, 1.1 + vertDist),
-      this.playerPos.z + Math.cos(this.cameraYaw) * horizDist,
+    const onDeck = isOnMezzanineDeck(this.playerPos.x, this.playerPos.z);
+    const headY = onDeck
+      ? MEZZANINE_FLOOR_Y + 1.5
+      : isOutdoors
+        ? 1.9
+        : getGroundYAt(this.playerPos.x, this.playerPos.z) + 1.5;
+    const desiredX = this.playerPos.x + Math.sin(this.cameraYaw) * horizDist;
+    const desiredY = onDeck
+      ? MEZZANINE_FLOOR_Y + 1.25 + vertDist * 0.9
+      : isOutdoors
+        ? 1.3 + vertDist * 1.1
+        : Math.min(WALL_HEIGHT - 0.65, 1.1 + vertDist);
+    const desiredZ = this.playerPos.z + Math.cos(this.cameraYaw) * horizDist;
+    // 1) Raycast anti-murs : la caméra se rapproche du joueur au lieu de traverser
+    const unobstructed = this.resolveCameraObstruction(
+      this.playerPos.x,
+      headY,
+      this.playerPos.z,
+      desiredX,
+      desiredY,
+      desiredZ,
     );
+    // 2) Garde-fous de carte (limites du monde, deck, circuit...)
+    const clamped = this.clampCameraToPalace(unobstructed.x, unobstructed.y, unobstructed.z);
 
     _camDesired.set(clamped.x, clamped.y, clamped.z);
-    _camTargetDesired.set(this.playerPos.x, isOutdoors ? 2.0 : 1.05, this.playerPos.z);
+    _camTargetDesired.set(
+      this.playerPos.x,
+      onDeck ? MEZZANINE_FLOOR_Y + 1.05 : isOutdoors ? 2.0 : 1.05,
+      this.playerPos.z,
+    );
 
     const camDamp = 1 - Math.exp(-9.5 * dt);
     this.camera.position.lerp(_camDesired, camDamp);
     _camLookCurrent.lerp(_camTargetDesired, camDamp);
     this.camera.lookAt(_camLookCurrent);
+  }
+
+  /**
+   * Retracte la caméra le long du segment joueur→position désirée dès qu'un mur
+   * bloque la ligne de vue (échantillonnage sur les AABB de hauteur connue).
+   */
+  private resolveCameraObstruction(
+    px: number,
+    py: number,
+    pz: number,
+    camX: number,
+    camY: number,
+    camZ: number,
+  ): { x: number; y: number; z: number } {
+    const samples = 16;
+    const margin = 0.32;
+    const minDistance = 2.05;
+    const totalDist = Math.hypot(camX - px, camZ - pz);
+    let allowedT = 1;
+    for (let i = 1; i <= samples; i++) {
+      const t = i / samples;
+      const sx = px + (camX - px) * t;
+      const sy = py + (camY - py) * t;
+      const sz = pz + (camZ - pz) * t;
+      let blocked = false;
+      for (let b = 0; b < CAMERA_BLOCKERS.length; b++) {
+        const box = CAMERA_BLOCKERS[b];
+        if (sy < box.y0 + 0.15 || sy > box.y0 + box.h) continue;
+        if (
+          sx > box.x - box.halfW - margin &&
+          sx < box.x + box.halfW + margin &&
+          sz > box.z - box.halfD - margin &&
+          sz < box.z + box.halfD + margin
+        ) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) {
+        // Se rabat sur l'échantillon libre précédent, légèrement vers le joueur
+        allowedT = Math.max((i - 1) / samples, totalDist > 0.1 ? minDistance / totalDist : 0);
+        allowedT = Math.max(0.04, allowedT - 0.04);
+        break;
+      }
+    }
+    if (allowedT >= 1) {
+      return { x: camX, y: camY, z: camZ };
+    }
+    return {
+      x: px + (camX - px) * allowedT,
+      y: py + (camY - py) * allowedT,
+      z: pz + (camZ - pz) * allowedT,
+    };
   }
 
   private afterDraw(cb: () => void): void {
@@ -1446,6 +2110,9 @@ export class CasinoEngine {
     this.room.disposables.forEach((d) => d.dispose());
     this.cityWorld.dispose();
     this.cityActors.dispose();
+    this.mezzWorld.dispose();
+    this.raceWorld.dispose();
+    this.clearRaceAICars();
     this.boothsResult.disposables.forEach((d) => d.dispose());
     this.hiddenChests.dispose();
     this.candyPickups.dispose();

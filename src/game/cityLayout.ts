@@ -1,4 +1,5 @@
 import { ObstacleBox, WalkableZone } from './config';
+import { shopObstacles } from './shop';
 
 export interface CityRoadSegment {
   id: string;
@@ -299,6 +300,81 @@ export const CITY_BUILDINGS: CityBuildingConfig[] = [
   },
 ];
 
+// --- Bâtiments accessibles (intérieurs visitables) ---
+export interface EnterableInterior {
+  id: string;
+  name: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  door: { side: 'east' | 'west'; x: number; centerZ: number; halfWidth: number };
+}
+
+const ENTERABLE_SPECS: Array<{ buildingId: string; name: string; doorSide: 'east' | 'west' }> = [
+  { buildingId: 'bld-bakery', name: 'Pâtisserie Royale', doorSide: 'east' },
+  { buildingId: 'bld-cinema', name: 'Cinéma Palace', doorSide: 'west' },
+  { buildingId: 'bld-bank', name: 'Banque des Bonbons', doorSide: 'west' },
+  { buildingId: 'bld-hotel', name: 'Grand Hôtel Caramel', doorSide: 'east' },
+];
+
+function buildingWorldFootprint(b: CityBuildingConfig): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const swap = Math.abs(Math.abs(b.rotationY) - Math.PI / 2) < 0.01;
+  const fx = swap ? b.depth : b.width;
+  const fz = swap ? b.width : b.depth;
+  return { minX: b.x - fx / 2, maxX: b.x + fx / 2, minZ: b.z - fz / 2, maxZ: b.z + fz / 2 };
+}
+
+export const ENTERABLE_INTERIORS: EnterableInterior[] = ENTERABLE_SPECS.map((spec) => {
+  const b = CITY_BUILDINGS.find((x) => x.id === spec.buildingId)!;
+  const fp = buildingWorldFootprint(b);
+  return {
+    id: spec.buildingId,
+    name: spec.name,
+    minX: fp.minX,
+    maxX: fp.maxX,
+    minZ: fp.minZ,
+    maxZ: fp.maxZ,
+    door: {
+      side: spec.doorSide,
+      x: spec.doorSide === 'east' ? fp.maxX : fp.minX,
+      centerZ: b.z,
+      halfWidth: 1.7,
+    },
+  };
+});
+
+export function isInsideInterior(pos: { x: number; z: number }): EnterableInterior | null {
+  for (const int of ENTERABLE_INTERIORS) {
+    if (pos.x >= int.minX && pos.x <= int.maxX && pos.z >= int.minZ && pos.z <= int.maxZ) return int;
+  }
+  return null;
+}
+
+function interiorWallBoxes(int: EnterableInterior): ObstacleBox[] {
+  const t = 0.45;
+  const { minX, maxX, minZ, maxZ, door } = int;
+  const cx = (minX + maxX) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const dzN = door.centerZ - door.halfWidth;
+  const dzS = door.centerZ + door.halfWidth;
+  const walls: ObstacleBox[] = [
+    { id: `${int.id}-wall-n`, x: cx, z: minZ, halfW: (maxX - minX) / 2 + t, halfD: t },
+    { id: `${int.id}-wall-s`, x: cx, z: maxZ, halfW: (maxX - minX) / 2 + t, halfD: t },
+  ];
+  if (door.side === 'east') {
+    walls.push({ id: `${int.id}-wall-w`, x: minX, z: cz, halfW: t, halfD: (maxZ - minZ) / 2 + t });
+    walls.push({ id: `${int.id}-wall-e-n`, x: maxX, z: (minZ + dzN) / 2, halfW: t, halfD: (dzN - minZ) / 2 + t * 0.5 });
+    walls.push({ id: `${int.id}-wall-e-s`, x: maxX, z: (maxZ + dzS) / 2, halfW: t, halfD: (maxZ - dzS) / 2 + t * 0.5 });
+  } else {
+    walls.push({ id: `${int.id}-wall-e`, x: maxX, z: cz, halfW: t, halfD: (maxZ - minZ) / 2 + t });
+    walls.push({ id: `${int.id}-wall-w-n`, x: minX, z: (minZ + dzN) / 2, halfW: t, halfD: (dzN - minZ) / 2 + t * 0.5 });
+    walls.push({ id: `${int.id}-wall-w-s`, x: minX, z: (maxZ + dzS) / 2, halfW: t, halfD: (maxZ - dzS) / 2 + t * 0.5 });
+  }
+  return walls;
+}
+
+
 export const CITY_TREES: CityTreeConfig[] = [
   // Casino Parvis flanking trees
   { x: -17, z: 42, scale: 1.05, tint: 0x10b981 },
@@ -368,10 +444,77 @@ export const CITY_BENCHES: CityBenchConfig[] = [
 
 export const CITY_CAFE_TABLES: Array<{ x: number; z: number }> = [
   { x: -15.5, z: 73.5 },
-  { x: -15.5, z: 78.0 },
   { x: -15.5, z: 82.5 },
+  { x: -15.5, z: 86.0 },
 ];
 
+/** Mobilier bas-poly des intérieurs accessibles, en coordonnées LOCALES du bâtiment
+ * (porte toujours sur la face locale +Z). Sert aux collisions ET aux visuels. */
+export interface InteriorFurnitureSpec {
+  id: string;
+  lx: number;
+  lz: number;
+  halfW: number;
+  halfD: number;
+}
+
+export const INTERIOR_FURNITURE_LOCAL: Record<string, InteriorFurnitureSpec[]> = {
+  'bld-bakery': [
+    { id: 'bakery-counter', lx: 0, lz: -4.9, halfW: 3.0, halfD: 0.8 },
+    { id: 'bakery-display', lx: 2.2, lz: -2.6, halfW: 1.2, halfD: 0.7 },
+    { id: 'bakery-oven', lx: -3.4, lz: -4.9, halfW: 1.1, halfD: 0.8 },
+    { id: 'bakery-table-1', lx: -2.6, lz: 2.6, halfW: 0.8, halfD: 0.8 },
+    { id: 'bakery-table-2', lx: 2.4, lz: 3.8, halfW: 0.8, halfD: 0.8 },
+  ],
+  'bld-cinema': [
+    { id: 'cinema-screen', lx: 0, lz: -5.9, halfW: 4.0, halfD: 0.5 },
+    { id: 'cinema-seats-n', lx: 0, lz: -1.5, halfW: 3.0, halfD: 1.6 },
+    { id: 'cinema-seats-s', lx: 0, lz: 2.2, halfW: 3.0, halfD: 1.6 },
+    { id: 'cinema-popcorn', lx: 3.6, lz: 4.4, halfW: 0.6, halfD: 0.6 },
+  ],
+  'bld-bank': [
+    { id: 'bank-teller', lx: 0, lz: -4.4, halfW: 3.4, halfD: 0.8 },
+    { id: 'bank-vault', lx: 4.9, lz: 0, halfW: 0.8, halfD: 1.7 },
+    { id: 'bank-coins', lx: -4.6, lz: 3.4, halfW: 0.7, halfD: 0.7 },
+  ],
+  'bld-hotel': [
+    { id: 'hotel-reception', lx: 0, lz: -4.4, halfW: 2.4, halfD: 0.9 },
+    { id: 'hotel-sofa', lx: -4.6, lz: 1.8, halfW: 0.8, halfD: 1.7 },
+    { id: 'hotel-lounge-table', lx: -3.2, lz: 1.8, halfW: 0.7, halfD: 0.7 },
+    { id: 'hotel-stairs', lx: 4.9, lz: -3.9, halfW: 1.0, halfD: 1.5 },
+  ],
+};
+
+function furnitureLocalToWorld(b: CityBuildingConfig, f: InteriorFurnitureSpec): ObstacleBox {
+  const swap = Math.abs(Math.abs(b.rotationY) - Math.PI / 2) < 0.01;
+  if (!swap) {
+    // rotY 0 ou PI : X local = X monde, Z local = ±Z monde
+    const zSign = Math.cos(b.rotationY) >= 0 ? 1 : -1;
+    return { id: f.id, x: b.x + f.lx, z: b.z + zSign * f.lz, halfW: f.halfW, halfD: f.halfD };
+  }
+  if (b.rotationY > 0) {
+    // rotY = +PI/2 : worldX = cx + lz, worldZ = cz - lx, demi-axes inversés
+    return { id: f.id, x: b.x + f.lz, z: b.z - f.lx, halfW: f.halfD, halfD: f.halfW };
+  }
+  // rotY = -PI/2 : worldX = cx - lz, worldZ = cz + lx
+  return { id: f.id, x: b.x - f.lz, z: b.z + f.lx, halfW: f.halfD, halfD: f.halfW };
+}
+
+/** Obstacles du mobilier des intérieurs accessibles (coordonnées monde). */
+export const INTERIOR_FURNITURE_OBSTACLES: ObstacleBox[] = CITY_BUILDINGS.flatMap((b) => {
+  const furniture = INTERIOR_FURNITURE_LOCAL[b.id];
+  if (!furniture) return [];
+  return furniture.map((f) => furnitureLocalToWorld(b, f));
+});
+
+
+export const SHOP_OBSTACLES: ObstacleBox[] = shopObstacles().map((s) => ({
+  id: s.id,
+  x: s.x,
+  z: s.z,
+  halfW: s.halfW,
+  halfD: s.halfD,
+}));
 export const CITY_STATIC_OBSTACLES: ObstacleBox[] = [
   // Exterior faces of the Casino wings so players cannot clip from outside back into walls
   { id: 'ext-casino-wing-w', x: -32, z: 35.4, halfW: 10.3, halfD: 0.45 },
@@ -387,16 +530,33 @@ export const CITY_STATIC_OBSTACLES: ObstacleBox[] = [
   { id: 'garage-wall-front-r', x: 60.1, z: 48.6, halfW: 2.1, halfD: 0.4 },
   { id: 'garage-turntable', x: 54, z: 41.8, halfW: 1.7, halfD: 1.2 },
   { id: 'garage-desk', x: 48.0, z: 42.0, halfW: 0.9, halfD: 1.5 },
+  // Atelier réaménagé : pont élévateur, établi, étagères & piles de pneus
+  { id: 'garage-lift', x: 58.6, z: 40.6, halfW: 1.9, halfD: 2.6 },
+  { id: 'garage-workbench', x: 49.4, z: 39.0, halfW: 2.4, halfD: 0.75 },
+  { id: 'garage-shelf-w', x: 46.6, z: 44.9, halfW: 0.6, halfD: 2.0 },
+  { id: 'garage-tire-stack', x: 60.6, z: 46.6, halfW: 0.8, halfD: 0.8 },
+  { id: 'garage-oil-drums', x: 46.9, z: 41.4, halfW: 0.65, halfD: 0.65 },
   // Central Place Royale Fountain
   { id: 'city-fountain', x: 0, z: 78, halfW: 2.8, halfD: 2.8 },
-  // All City Buildings
-  ...CITY_BUILDINGS.map((b) => ({
-    id: b.id,
-    x: b.x,
-    z: b.z,
-    halfW: b.width * 0.5 + 0.15,
-    halfD: b.depth * 0.5 + 0.15,
-  })),
+  // City Buildings : les bâtiments accessibles deviennent des coquilles percées d'une porte
+  ...CITY_BUILDINGS.flatMap((b) => {
+    const interior = ENTERABLE_INTERIORS.find((e) => e.id === b.id);
+    if (interior) {
+      return interiorWallBoxes(interior);
+    }
+    return [
+      {
+        id: b.id,
+        x: b.x,
+        z: b.z,
+        halfW: b.width * 0.5 + 0.15,
+        halfD: b.depth * 0.5 + 0.15,
+      },
+    ];
+  }),
+  // Mobilier des intérieurs accessibles
+  ...INTERIOR_FURNITURE_OBSTACLES,
+  ...SHOP_OBSTACLES,
   // Tree trunks
   ...CITY_TREES.map((t, idx) => ({
     id: `city-tree-${idx}`,

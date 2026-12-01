@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HIDDEN_CHESTS, HiddenChestConfig } from '../game/config';
+import { getGroundYAt } from '../game/worldGround';
 
 export interface HiddenChestInstance {
   config: HiddenChestConfig;
@@ -56,7 +57,7 @@ export function buildHiddenChestSystem(initialOpenedIds: Set<string>): HiddenChe
     const opened = initialOpenedIds.has(cfg.id);
 
     const root = new THREE.Group();
-    root.position.set(cfg.x, 0, cfg.z);
+    root.position.set(cfg.x, getGroundYAt(cfg.x, cfg.z), cfg.z);
     root.rotation.y = cfg.rotationY;
 
     const ringMaterial = trackMat(

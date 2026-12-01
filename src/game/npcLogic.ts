@@ -75,6 +75,30 @@ export const CASINO_WAYPOINTS: WaypointNode[] = [
   { id: 's-center', x: 0, z: 29.0, neighbors: ['s-corridor', 's-west', 's-east'], pauseChance: 0.45 },
   { id: 's-west', x: -5.2, z: 29.0, neighbors: ['s-center', 's-east'], pauseChance: 0.6 },
   { id: 's-east', x: 5.2, z: 29.0, neighbors: ['s-center', 's-west'], pauseChance: 0.6 },
+
+  // 11. Étage Mezzanine (Foyer, Salon Céleste & Salon Néon)
+  { id: 'mz-foyer', x: 70.0, z: -1.5, neighbors: ['mz-foyer-east', 'mz-celeste-south', 'mz-neon-south'], pauseChance: 0.5 },
+  { id: 'mz-foyer-east', x: 80.5, z: -3.0, neighbors: ['mz-foyer'], pauseChance: 0.55 },
+  { id: 'mz-vip', x: 74.8, z: 3.3, neighbors: ['mz-foyer'], pauseChance: 0.75 },
+  { id: 'mz-celeste-south', x: 65.0, z: -14.0, neighbors: ['mz-foyer', 'mz-celeste-deep', 'mz-bridge'], pauseChance: 0.4 },
+  { id: 'mz-celeste-deep', x: 65.0, z: -46.0, neighbors: ['mz-celeste-south'], pauseChance: 0.6 },
+  { id: 'mz-bridge', x: 72.5, z: -28.0, neighbors: ['mz-celeste-south', 'mz-neon-center'], pauseChance: 0.15 },
+  { id: 'mz-neon-center', x: 80.5, z: -28.0, neighbors: ['mz-bridge', 'mz-neon-south'], pauseChance: 0.5 },
+  { id: 'mz-neon-south', x: 80.5, z: -13.0, neighbors: ['mz-foyer', 'mz-neon-center'], pauseChance: 0.4 },
+
+  // 12. Intérieurs de Candy City (Pâtisserie, Banque, Cinéma, Hôtel)
+  { id: 'bk-front', x: -19.6, z: 78.0, neighbors: ['bk-back'], pauseChance: 0.55 },
+  { id: 'bk-back', x: -25.6, z: 79.0, neighbors: ['bk-front'], pauseChance: 0.5 },
+  { id: 'bk2-front', x: 47.8, z: 70.5, neighbors: ['bk2-vault'], pauseChance: 0.5 },
+  { id: 'bk2-vault', x: 53.4, z: 71.6, neighbors: ['bk2-front'], pauseChance: 0.6 },
+  { id: 'cn-front', x: 18.6, z: 78.0, neighbors: ['cn-screen'], pauseChance: 0.5 },
+  { id: 'cn-screen', x: 26.2, z: 78.0, neighbors: ['cn-front'], pauseChance: 0.6 },
+  { id: 'ht-desk', x: -47.6, z: 70.6, neighbors: ['ht-lounge'], pauseChance: 0.55 },
+  { id: 'ht-lounge', x: -52.6, z: 74.6, neighbors: ['ht-desk'], pauseChance: 0.6 },
+
+  // 13. Pavillon des Paris (Circuit Vitesse Bonbon)
+  { id: 'pb-hall', x: 44.6, z: 156.0, neighbors: ['pb-board'], pauseChance: 0.45 },
+  { id: 'pb-board', x: 48.2, z: 158.4, neighbors: ['pb-hall'], pauseChance: 0.55 },
 ];
 
 export interface NpcAgentState {
@@ -118,6 +142,13 @@ export const NPC_SEEDS: NpcSeed[] = [
   { id: 'npc-12', name: 'Duc Rubis', suitColor: 0xbe123c, accentColor: 0xfef08a, hatColor: 0x4c0519, startNodeId: 'sw-hall', speed: 2.35 },
   { id: 'npc-13', name: 'Dame Topaze', suitColor: 0xb45309, accentColor: 0x67e8f9, hatColor: 0x451a03, startNodeId: 'ne-hall', speed: 2.25 },
   { id: 'npc-14', name: 'Maître Sanctuaire', suitColor: 0x78350f, accentColor: 0xfde047, hatColor: 0x271204, startNodeId: 'fn-hall', speed: 2.15 },
+  { id: 'npc-15', name: 'Dame Céleste', suitColor: 0x334155, accentColor: 0x7dd3fc, hatColor: 0x0f172a, startNodeId: 'mz-foyer', speed: 2.25 },
+  { id: 'npc-16', name: 'Maître Boulanger', suitColor: 0x9a3412, accentColor: 0xfef3c7, hatColor: 0x7c2d12, startNodeId: 'bk-front', speed: 1.9 },
+  { id: 'npc-17', name: 'Baron Cacahuète', suitColor: 0x1e3a8a, accentColor: 0xfde047, hatColor: 0x172554, startNodeId: 'bk2-front', speed: 1.85 },
+  { id: 'npc-18', name: 'Demoiselle Éclaire', suitColor: 0x312e81, accentColor: 0xfbbf24, hatColor: 0x1e1b4b, startNodeId: 'cn-front', speed: 1.95 },
+  { id: 'npc-19', name: 'Comte Réception', suitColor: 0x701a75, accentColor: 0xfacc15, hatColor: 0x4a044e, startNodeId: 'ht-desk', speed: 1.8 },
+  { id: 'npc-20', name: 'Maître Pari', suitColor: 0x7c2d12, accentColor: 0xfb923c, hatColor: 0x431407, startNodeId: 'pb-hall', speed: 1.9 },
+  { id: 'npc-21', name: 'Maître VIP', suitColor: 0x0c4a6e, accentColor: 0x7dd3fc, hatColor: 0x082f49, startNodeId: 'mz-vip', speed: 1.75 },
 ];
 
 const WAYPOINT_MAP = new Map<string, WaypointNode>(CASINO_WAYPOINTS.map((w) => [w.id, w]));

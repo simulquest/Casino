@@ -3,6 +3,7 @@ import {
   Award,
   Car,
   Compass,
+  Flag,
   Gem,
   Gift,
   MapPin,
@@ -18,7 +19,8 @@ import { BoothConfig, HiddenChestConfig, RESCUE_CANDIES } from '../game/config';
 import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { getStreakBonusPct, getVipRank } from '../game/progression';
-import { DrivingHudState, MovementHudState } from '../scene/CasinoEngine';
+import { CircuitNearState, DrivingHudState, MovementHudState, RaceHudState } from '../scene/CasinoEngine';
+import { ShopConfig } from '../game/shop';
 import { CandyCoinIcon } from './CandyIcons';
 import { Minimap } from './Minimap';
 
@@ -42,6 +44,10 @@ interface GameHudProps {
   minimapSnapshot: MinimapSnapshot;
   modalOpen: boolean;
   muted: boolean;
+  raceState: RaceHudState | null;
+  circuitNear: CircuitNearState;
+  nearShop: ShopConfig | null;
+  onOpenShop: (shop: ShopConfig) => void;
   onToggleMute: () => void;
   onPause: () => void;
   onOpenPassport: () => void;
@@ -55,6 +61,8 @@ interface GameHudProps {
   onDash: () => void;
   onSprintToggle: (held: boolean) => void;
   onRescueCandies: () => void;
+  onStartRace: () => void;
+  onBoardLoaner: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -77,6 +85,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   minimapSnapshot,
   modalOpen,
   muted,
+  raceState,
+  circuitNear,
+  nearShop,
+  onOpenShop,
   onToggleMute,
   onPause,
   onOpenPassport,
@@ -90,6 +102,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onDash,
   onSprintToggle,
   onRescueCandies,
+  onStartRace,
+  onBoardLoaner,
 }) => {
   const vip = getVipRank(totalWon).current;
   const streakBonus = getStreakBonusPct(winStreak);
@@ -335,6 +349,71 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      {/* Race HUD : décompte, course en direct & résultat */}
+      {raceState && raceState.status !== 'idle' && !modalOpen && (
+        <div className="pointer-events-none flex justify-center mt-1">
+          <div
+            data-testid="race-hud"
+            className="px-4 py-2.5 rounded-2xl text-center min-w-[240px]"
+            style={{
+              background: 'rgba(26, 10, 6, 0.95)',
+              border: '2px solid rgba(251, 146, 60, 0.8)',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            {raceState.status === 'countdown' && (
+              <>
+                <div className="text-[10px] uppercase tracking-[0.18em] text-orange-200/80 font-bold">
+                  Circuit Vitesse Bonbon
+                </div>
+                <div data-testid="race-countdown" className="text-3xl font-extrabold text-amber-300 tabular-nums leading-tight">
+                  {raceState.countdown > 0 ? raceState.countdown : 'GO !'}
+                </div>
+              </>
+            )}
+            {raceState.status === 'racing' && (
+              <div className="flex items-center justify-center gap-3 sm:gap-5 text-[11px] sm:text-xs font-bold text-orange-100 flex-wrap">
+                <span className="inline-flex items-center gap-1">
+                  <Flag className="w-3.5 h-3.5 text-orange-300" />
+                  Tour <span className="text-amber-300 tabular-nums">{raceState.lap}/{raceState.totalLaps}</span>
+                </span>
+                <span>
+                  Porte <span className="text-amber-300 tabular-nums">{raceState.nextGate}/{raceState.totalGates}</span>
+                </span>
+                <span>
+                  Position <span className="text-amber-300 tabular-nums">{raceState.position}/{raceState.racerCount}</span>
+                </span>
+                <span className="tabular-nums text-sky-200">{raceState.timeSec.toFixed(1)}s</span>
+              </div>
+            )}
+            {raceState.status === 'finished' && raceState.placement !== null && (
+              <>
+                <div className="text-lg font-extrabold text-amber-300 leading-tight">
+                  {raceState.placement === 1 ? '🥇 1re place !' : raceState.placement === 2 ? '🥈 2e place' : raceState.placement === 3 ? '🥉 3e place' : '4e place'}
+                </div>
+                <div className="text-xs font-bold text-emerald-300">
+                  Récompense : +{raceState.reward} bonbons
+                </div>
+                {raceState.standings.length > 0 && (
+                  <div data-testid="race-standings" className="mt-1.5 space-y-0.5">
+                    {raceState.standings.map((s) => (
+                      <div
+                        key={s.place}
+                        className={`flex items-center justify-between gap-4 text-[11px] font-bold px-2 py-0.5 rounded ${
+                          s.isPlayer ? 'bg-amber-400/25 text-amber-200' : 'text-orange-100/80'
+                        }`}
+                      >
+                        <span className="truncate">{s.place}. {s.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Bottom Row: Contextual Interaction Prompt / Driving Bar (Center) + Mobility Controls (Right) */}
       <div className="relative flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 pb-1 sm:pb-4 min-h-[56px]">
         {!drivingState.isDriving && nearestBooth && !modalOpen && (
@@ -427,7 +506,100 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && drivingState.nearParkedCar && !modalOpen && (
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && nearShop && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="shop-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenShop(nearShop);
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(36, 7, 16, 0.94)',
+              border: `2px solid ${nearShop.accentCss}`,
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg font-extrabold text-sm shadow"
+              style={{ background: nearShop.accentCss, color: '#24060d' }}
+            >
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-amber-200">
+                Appuyez sur [E] pour acheter
+              </span>
+              <span className="block text-[11px] sm:text-xs font-semibold" style={{ color: nearShop.accentCss }}>
+                {nearShop.name} · {nearShop.items.length} article(s)
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !nearShop && circuitNear.nearLoaner && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="loaner-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onBoardLoaner();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(26, 10, 6, 0.95)',
+              border: '2px solid #fb923c',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-orange-400 text-[#24060d] font-extrabold text-sm shadow">
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-orange-200">
+                Appuyez sur [E] pour monter
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                Monoplace Prêtée · Circuit Vitesse Bonbon
+              </span>
+            </div>
+          </button>
+        )}
+
+        {drivingState.isDriving && circuitNear.nearRaceStart && (!raceState || raceState.status === 'idle') && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="race-start-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStartRace();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(26, 10, 6, 0.95)',
+              border: '2px solid #fde047',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-400 text-[#24060d] font-extrabold text-sm shadow">
+              <Flag className="w-4 h-4" />
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-amber-200">
+                Appuyez sur [E] pour courir
+              </span>
+              <span className="block text-[11px] sm:text-xs text-orange-300 font-semibold">
+                Grand Prix · 2 tours · Jusqu’à +220 bonbons
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !circuitNear.nearLoaner && drivingState.nearParkedCar && !modalOpen && (
           <button
             type="button"
             data-interact="true"

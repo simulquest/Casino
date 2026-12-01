@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WorldPickupConfig, WorldPickupState, createPickupStates, stepPickups } from '../game/pickups';
+import { getGroundYAt } from '../game/worldGround';
 
 interface PickupVisual {
   state: WorldPickupState;
@@ -49,7 +50,7 @@ export function buildCandyPickupSystem(): CandyPickupSystem {
 
   const visuals: PickupVisual[] = states.map((state) => {
     const root = new THREE.Group();
-    root.position.set(state.config.x, 0, state.config.z);
+    root.position.set(state.config.x, getGroundYAt(state.config.x, state.config.z), state.config.z);
 
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;

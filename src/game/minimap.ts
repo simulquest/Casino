@@ -15,12 +15,59 @@ export interface MinimapSnapshot {
   cityCars?: Array<{ x: number; z: number }>;
   playerCarPos?: { x: number; z: number } | null;
   nearestBoothId: string | null;
+  racers?: Array<{ x: number; z: number }>;
+  nextGate?: { x: number; z: number } | null;
 }
 
 export const CITY_MAP_MIN_X = -75;
 export const CITY_MAP_MAX_X = 75;
 export const CITY_MAP_MIN_Z = 28;
 export const CITY_MAP_MAX_Z = 125;
+
+export interface MapBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/** Bornes d'affichage de l'étage Mezzanine et du Circuit Vitesse Bonbon. */
+export const MEZZANINE_MAP_BOUNDS = { minX: 38, maxX: 90, minZ: -64, maxZ: 6 };
+export const CIRCUIT_MAP_BOUNDS = { minX: -52, maxX: 52, minZ: 123, maxZ: 188 };
+
+/** Projette des coordonnées monde selon des bornes arbitraires (étage, circuit...). */
+export function boundsToWorldToMinimap(
+  worldX: number,
+  worldZ: number,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+  mapWidth: number,
+  mapHeight: number,
+  padding = 8,
+): MinimapPoint {
+  const usableW = mapWidth - padding * 2;
+  const usableH = mapHeight - padding * 2;
+  const nx = (worldX - bounds.minX) / (bounds.maxX - bounds.minX);
+  const nz = (worldZ - bounds.minZ) / (bounds.maxZ - bounds.minZ);
+  return {
+    x: padding + Math.max(0, Math.min(1, nx)) * usableW,
+    y: padding + Math.max(0, Math.min(1, nz)) * usableH,
+  };
+}
+
+export function boundsToMinimapRect(
+  minX: number,
+  minZ: number,
+  maxX: number,
+  maxZ: number,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+  mapWidth: number,
+  mapHeight: number,
+  padding = 8,
+): { x: number; y: number; w: number; h: number } {
+  const tl = boundsToWorldToMinimap(minX, minZ, bounds, mapWidth, mapHeight, padding);
+  const br = boundsToWorldToMinimap(maxX, maxZ, bounds, mapWidth, mapHeight, padding);
+  return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
+}
 
 export function cityWorldToMinimap(
   worldX: number,

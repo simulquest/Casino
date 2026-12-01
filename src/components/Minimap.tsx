@@ -1,8 +1,14 @@
 import React, { useMemo } from 'react';
 import { CITY_BUILDINGS, CITY_ROADS, GARAGE_BOUNDS } from '../game/cityLayout';
 import { BOOTHS } from '../game/config';
+import { MEZZANINE_WALKABLE_ZONES } from '../game/mezzanineLayout';
+import { BET_PAVILION, GRANDSTAND, TRACK_POINTS } from '../game/raceLayout';
 import {
+  CIRCUIT_MAP_BOUNDS,
+  MEZZANINE_MAP_BOUNDS,
   MinimapSnapshot,
+  boundsToMinimapRect,
+  boundsToWorldToMinimap,
   cityWorldToMinimap,
   getMinimapRects,
   worldToMinimap,
@@ -18,7 +24,13 @@ const MAP_HEIGHT = 172;
 const MAP_PAD = 8;
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
-  const isOutdoors = snapshot.playerZ > 37;
+  const mode: 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
+    if (snapshot.playerZ > 123) return 'circuit';
+    if (snapshot.playerX > 39.4 && snapshot.playerZ <= 37) return 'mezzanine';
+    if (snapshot.playerZ > 37) return 'city';
+    return 'palace';
+  })();
+  const isOutdoors = mode === 'city' || mode === 'circuit';
 
   const rects = useMemo(() => getMinimapRects(MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const boothPoints = useMemo(
@@ -73,11 +85,81 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const fountainPt = useMemo(() => cityWorldToMinimap(0, 78, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const indoorExitPt = useMemo(() => worldToMinimap(0, 37, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
 
-  const playerPt = isOutdoors
-    ? cityWorldToMinimap(snapshot.playerX, snapshot.playerZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD)
-    : worldToMinimap(snapshot.playerX, snapshot.playerZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+  // --- Données du Circuit Vitesse Bonbon ---
+  const circuitTrackPolygon = useMemo(
+    () =>
+      TRACK_POINTS.map((p) => {
+        const pt = boundsToWorldToMinimap(p.x, p.z, CIRCUIT_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+        return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+      }).join(' '),
+    [],
+  );
+  const circuitPavilion = useMemo(
+    () =>
+      boundsToMinimapRect(
+        BET_PAVILION.minX,
+        BET_PAVILION.minZ,
+        BET_PAVILION.maxX,
+        BET_PAVILION.maxZ,
+        CIRCUIT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const circuitGrandstand = useMemo(
+    () =>
+      boundsToMinimapRect(
+        GRANDSTAND.x - GRANDSTAND.halfW,
+        GRANDSTAND.z - GRANDSTAND.halfD,
+        GRANDSTAND.x + GRANDSTAND.halfW,
+        GRANDSTAND.z + GRANDSTAND.halfD,
+        CIRCUIT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const circuitProject = (x: number, z: number) =>
+    boundsToWorldToMinimap(x, z, CIRCUIT_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+
+  // --- Données de l'étage Mezzanine ---
+  const mezzRects = useMemo(
+    () =>
+      MEZZANINE_WALKABLE_ZONES.map((zone) => ({
+        id: zone.id,
+        label: zone.label,
+        ...boundsToMinimapRect(zone.minX, zone.minZ, zone.maxX, zone.maxZ, MEZZANINE_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD),
+        isCorridor: zone.id === 'mezz-corridor' || zone.id === 'mezz-stairs',
+      })),
+    [],
+  );
+  const mezzBooths = useMemo(
+    () =>
+      BOOTHS.filter((b) => b.x > 39.4 && b.z <= 37).map((b) => ({
+        id: b.id,
+        color: b.accentCss,
+        pt: boundsToWorldToMinimap(b.x, b.z, MEZZANINE_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD),
+      })),
+    [],
+  );
+  const mezzProject = (x: number, z: number) =>
+    boundsToWorldToMinimap(x, z, MEZZANINE_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+
+  const playerPt = (() => {
+    if (mode === 'circuit') return circuitProject(snapshot.playerX, snapshot.playerZ);
+    if (mode === 'mezzanine') return mezzProject(snapshot.playerX, snapshot.playerZ);
+    return isOutdoors
+      ? cityWorldToMinimap(snapshot.playerX, snapshot.playerZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD)
+      : worldToMinimap(snapshot.playerX, snapshot.playerZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+  })();
   // In SVG, +X is right and +Y is down (+Z in Three.js), while yaw=0 faces +Z (down)
   const deg = (snapshot.playerYaw * 180) / Math.PI;
+
+  const modeLabel = mode === 'circuit' ? 'Circuit' : mode === 'mezzanine' ? 'Étage' : isOutdoors ? 'Candy City' : '10 Salons';
+  const modeBg = mode === 'circuit' ? '#1a1006' : mode === 'mezzanine' ? '#101828' : isOutdoors ? '#172536' : '#100307';
 
   return (
     <button
@@ -98,7 +180,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
     >
       <div className="flex items-center justify-between gap-2 px-1 pb-1 text-[9px] font-bold uppercase tracking-[0.09em] text-amber-300/90">
         <span>Plan [Tab]</span>
-        <span className="text-amber-200/75">{isOutdoors ? 'Candy City' : '10 Salons'}</span>
+        <span className="text-amber-200/75">{modeLabel}</span>
       </div>
 
       <svg
@@ -106,9 +188,82 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         width={MAP_WIDTH}
         height={MAP_HEIGHT}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-        className={`block rounded-lg ${isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
+        className={`block rounded-lg ${mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
       >
-        {isOutdoors ? (
+        {mode === 'circuit' && (
+          <>
+            {/* Piste octogonale */}
+            <polygon
+              data-testid="minimap-circuit-track"
+              points={circuitTrackPolygon}
+              fill="none"
+              stroke="#3f4657"
+              strokeWidth={7}
+              strokeLinejoin="round"
+            />
+            <polygon points={circuitTrackPolygon} fill="none" stroke="#f8fafc" strokeOpacity={0.35} strokeWidth={0.7} strokeDasharray="3 3" strokeLinejoin="round" />
+            {/* Tribune & Pavillon des Paris */}
+            <rect x={circuitGrandstand.x} y={circuitGrandstand.y} width={circuitGrandstand.w} height={circuitGrandstand.h} rx={1.5} fill="#155e75" stroke="#22d3ee" strokeWidth={0.8} />
+            <rect x={circuitPavilion.x} y={circuitPavilion.y} width={circuitPavilion.w} height={circuitPavilion.h} rx={1.5} fill="#7c2d12" stroke="#fb923c" strokeWidth={1} />
+            {/* Voitures IA */}
+            {snapshot.racers?.map((r, idx) => {
+              const pt = circuitProject(r.x, r.z);
+              return <circle key={`racer-${idx}`} cx={pt.x} cy={pt.y} r={2.4} fill="#fb7185" stroke="#1a0a06" strokeWidth={0.6} />;
+            })}
+            {/* Porte suivante (pulsée) */}
+            {snapshot.nextGate && (() => {
+              const gp = circuitProject(snapshot.nextGate!.x, snapshot.nextGate!.z);
+              return (
+                <circle data-testid="minimap-next-gate" cx={gp.x} cy={gp.y} r={4.4} fill="none" stroke="#fbbf24" strokeWidth={1.6} strokeDasharray="2.5 1.5">
+                  <animate attributeName="r" values="3.2;5.2;3.2" dur="1.4s" repeatCount="indefinite" />
+                </circle>
+              );
+            })()}
+            {/* Voiture du joueur */}
+            {snapshot.playerCarPos && (() => {
+              const carPt = circuitProject(snapshot.playerCarPos!.x, snapshot.playerCarPos!.z);
+              return <circle data-testid="minimap-player-car" cx={carPt.x} cy={carPt.y} r={3.2} fill="#34d399" stroke="#052e16" strokeWidth={0.8} />;
+            })()}
+          </>
+        )}
+
+        {mode === 'mezzanine' && (
+          <>
+            {mezzRects.map((r) => (
+              <rect
+                key={r.id}
+                x={r.x}
+                y={r.y}
+                width={r.w}
+                height={r.h}
+                rx={r.isCorridor ? 1.5 : 3}
+                fill={r.isCorridor ? '#1e3a5f' : '#3b0d22'}
+                stroke="#f5c451"
+                strokeOpacity={0.55}
+                strokeWidth={0.9}
+              />
+            ))}
+            {mezzBooths.map((b) => (
+              <circle
+                key={b.id}
+                cx={b.pt.x}
+                cy={b.pt.y}
+                r={snapshot.nearestBoothId === b.id ? 4 : 2.6}
+                fill={b.color}
+                stroke="#140409"
+                strokeWidth={0.7}
+              />
+            ))}
+            {snapshot.npcs
+              .filter((n) => n.x > 39.4)
+              .map((npc, idx) => {
+                const pt = mezzProject(npc.x, npc.z);
+                return <circle key={`mnpc-${idx}`} cx={pt.x} cy={pt.y} r={1.9} fill="#f9a8d4" opacity={0.9} />;
+              })}
+          </>
+        )}
+
+        {mode === 'city' && (
           <>
             {/* Roads */}
             {cityRoads.map((r) => (
@@ -185,7 +340,9 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
               );
             })()}
           </>
-        ) : (
+        )}
+
+        {mode === 'palace' && (
           <>
             {/* Walkable Salons & Corridors */}
             {rects.map((r) => (
@@ -213,7 +370,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
               fill="#38bdf8"
             />
 
-            {/* 17 Arcade Booth Dots */}
+            {/* Arcade Booth Dots */}
             {boothPoints.map((b) => {
               const isNearest = snapshot.nearestBoothId === b.id;
               return (

@@ -20,7 +20,11 @@ export type MiniGameId =
   | 'mines'
   | 'crash'
   | 'rps'
-  | 'tower';
+  | 'tower'
+  | 'war'
+  | 'arcade'
+  | 'poker'
+  | 'racebet';
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
@@ -30,6 +34,10 @@ export interface ObstacleBox {
   z: number;
   halfW: number;
   halfD: number;
+  /** Base verticale du bloc (défaut 0 — utile pour l'étage mezzanine). */
+  y0?: number;
+  /** Hauteur de blocage caméra (défaut 8 = mur complet). */
+  h?: number;
 }
 
 export interface WalkableZone {
@@ -55,6 +63,8 @@ export interface BoothConfig {
   halfW: number;
   halfD: number;
   interactRadius: number;
+  /** Hauteur du plancher support (0 = rez-de-chaussée, 4.55 = mezzanine). */
+  baseY?: number;
 }
 
 export interface HiddenChestConfig {
@@ -403,6 +413,75 @@ export const BOOTHS: BoothConfig[] = [
     halfD: 0.95,
     interactRadius: 3.4,
   },
+
+  // --- Étage Mezzanine · Salon Céleste (2 booths) ---
+  {
+    id: 'war',
+    name: 'Bataille « Guerre Sucrée »',
+    subtitle: 'Duel de Cartes · Gain ×2',
+    shortDesc: 'Tirez une carte contre le croupier : la plus haute rafle le double de votre mise !',
+    roomLabel: 'Salon Céleste',
+    x: 65.0,
+    z: -30.5,
+    rotationY: 0,
+    accentHex: 0xf472b6,
+    accentCss: '#f472b6',
+    halfW: 1.35,
+    halfD: 1.05,
+    interactRadius: 3.45,
+    baseY: 4.55,
+  },
+  {
+    id: 'arcade',
+    name: 'Arcade « Éclair Réflexe »',
+    subtitle: '5 Niveaux · Jusqu’à ×4',
+    shortDesc: 'Stoppez le curseur dans la zone dorée à chaque niveau et encaissez au sommet.',
+    roomLabel: 'Salon Céleste',
+    x: 65.0,
+    z: -50.0,
+    rotationY: 0,
+    accentHex: 0x38bdf8,
+    accentCss: '#38bdf8',
+    halfW: 1.15,
+    halfD: 0.95,
+    interactRadius: 3.4,
+    baseY: 4.55,
+  },
+
+  // --- Étage Mezzanine · Salon Néon (1 booth) ---
+  {
+    id: 'poker',
+    name: 'Candy Poker « Main Royale »',
+    subtitle: 'Vidéo Poker · Jusqu’à ×50',
+    shortDesc: 'Gardez les meilleures cartes, piochez les autres et visez la Quinte Flush Royale !',
+    roomLabel: 'Salon Néon',
+    x: 81.5,
+    z: -30.5,
+    rotationY: 0,
+    accentHex: 0xc084fc,
+    accentCss: '#c084fc',
+    halfW: 1.35,
+    halfD: 1.05,
+    interactRadius: 3.45,
+    baseY: 4.55,
+  },
+
+  // --- Circuit Vitesse · Pavilion des Paris (1 booth) ---
+  {
+    id: 'racebet',
+    name: 'Totalisateur « Pari Sucré »',
+    subtitle: '4 Coureurs · Cotes jusqu’à ×7.5',
+    shortDesc: 'Misez vos bonbons sur le pilote de votre choix et regardez la course se dérouler !',
+    roomLabel: 'Pavillon des Paris',
+    x: 46.8,
+    z: 156.0,
+    rotationY: -Math.PI / 2,
+    accentHex: 0xfb923c,
+    accentCss: '#fb923c',
+    halfW: 1.35,
+    halfD: 1.0,
+    interactRadius: 3.6,
+  },
 ];
 
 /**
@@ -419,6 +498,8 @@ export const HIDDEN_CHESTS: HiddenChestConfig[] = [
   { id: 'hc-se-amethyste', label: 'Coffre Améthyste', roomLabel: 'Salon Améthyste · Sud-Est', x: 40.4, z: 33.4, rotationY: -Math.PI * 0.75, reward: 50, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
   { id: 'hc-north-imperial', label: 'Coffre Impérial', roomLabel: 'Salon Impérial · Nord', x: -12.4, z: -35.4, rotationY: Math.PI * 0.2, reward: 40, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
   { id: 'hc-sanctuary-gold', label: 'Grand Coffre du Sanctuaire', roomLabel: "Salon d'Or · Sanctuaire", x: 10.2, z: -57.4, rotationY: -Math.PI * 0.2, reward: 75, halfW: 0.52, halfD: 0.42, interactRadius: 2.6 },
+  { id: 'hc-mezzanine-foyer', label: 'Coffre du Foyer Céleste', roomLabel: 'Foyer de l’Étage', x: 86.2, z: 1.6, rotationY: -Math.PI * 0.75, reward: 60, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
+  { id: 'hc-hotel-suite', label: 'Coffre de la Suite Impériale', roomLabel: 'Grand Hôtel Caramel', x: -55.2, z: 74.6, rotationY: Math.PI * 0.75, reward: 45, halfW: 0.52, halfD: 0.42, interactRadius: 2.5 },
 ];
 
 export const PILLAR_POSITIONS: Array<{ x: number; z: number }> = [
@@ -513,10 +594,12 @@ export const STATIC_OBSTACLES: ObstacleBox[] = [
   { id: 'wall-ws-l', x: -38.2, z: 11, halfW: 2.2, halfD: 0.35 },
   { id: 'wall-ws-r', x: -25.8, z: 11, halfW: 2.2, halfD: 0.35 },
 
-  // East Wing boundaries (x in [24, 40], z in [-11, 11]; west door z in [-4,4], N/S doors x in [28,36])
+  // East Wing boundaries (x in [24, 40], z in [-11, 11]; west door z in [-4,4], N/S doors x in [28,36],
+  // and NEW east doorway z in [-4,4] leading to the Mezzanine staircase gallery)
   { id: 'wall-ew-n', x: 24, z: -7.75, halfW: 0.35, halfD: 3.75 },
   { id: 'wall-ew-s', x: 24, z: 7.75, halfW: 0.35, halfD: 3.75 },
-  { id: 'wall-e-outer', x: 40, z: 0, halfW: 0.35, halfD: 11.4 },
+  { id: 'wall-e-outer-n', x: 40, z: -7.75, halfW: 0.35, halfD: 3.75 },
+  { id: 'wall-e-outer-s', x: 40, z: 7.75, halfW: 0.35, halfD: 3.75 },
   { id: 'wall-en-l', x: 25.8, z: -11, halfW: 2.2, halfD: 0.35 },
   { id: 'wall-en-r', x: 38.2, z: -11, halfW: 2.2, halfD: 0.35 },
   { id: 'wall-es-l', x: 25.8, z: 11, halfW: 2.2, halfD: 0.35 },

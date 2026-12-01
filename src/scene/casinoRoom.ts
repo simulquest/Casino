@@ -294,8 +294,11 @@ export function buildCasinoRoom(textures: CasinoTextureSet): CasinoRoomHandles {
   addWallSegment(-38, 11, 4.0, Math.PI);
   addWallSegment(-26, 11, 4.0, Math.PI);
 
-  // East Wing · Salon Diamant (x [24,40], z [-11,11]; west door z [-4,4], N/S doors x [28,36])
-  addWallSegment(40, 0, 22, -Math.PI / 2);
+  // East Wing · Salon Diamant (x [24,40], z [-11,11]; west door z [-4,4], N/S doors x [28,36],
+  // east door z [-4,4] vers la Galerie Montante de l'étage Mezzanine)
+  addWallSegment(40, -7.5, 7.0, -Math.PI / 2);
+  addWallSegment(40, 7.5, 7.0, -Math.PI / 2);
+  addDoorwayArch(40, 0, -Math.PI / 2);
   addWallSegment(24, -7.5, 7.0, Math.PI / 2);
   addWallSegment(24, 7.5, 7.0, Math.PI / 2);
   addWallSegment(26, -11, 4.0, 0);

@@ -177,6 +177,58 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   Entrer
                 </button>
               </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  currentRoom.includes('Étage') || currentRoom.includes('Céleste') || currentRoom.includes('Néon') || currentRoom.includes('Galerie') || currentRoom.includes('Escalier')
+                    ? 'bg-[#1e2a4a] border-indigo-300'
+                    : 'bg-[#131b33] border-indigo-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-indigo-200 truncate">
+                    Étage Mezzanine
+                  </div>
+                  <div className="text-[11px] text-indigo-200/75 truncate">
+                    Poker, Bataille & Arcade rétro
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-mezzanine"
+                  onClick={() => onTeleport('mezzanine')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-indigo-400 text-slate-950 hover:bg-indigo-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Monter
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  currentRoom.includes('Circuit') || currentRoom.includes('Pavillon') || currentRoom.includes('Route du Circuit')
+                    ? 'bg-[#3a1d08] border-orange-300'
+                    : 'bg-[#241206] border-orange-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-orange-200 truncate">
+                    Circuit & Paris
+                  </div>
+                  <div className="text-[11px] text-orange-200/75 truncate">
+                    Grand Prix & Totalisateur
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-circuit"
+                  onClick={() => onTeleport('circuit')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-orange-400 text-slate-950 hover:bg-orange-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Aller
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -3,7 +3,23 @@ import {
   CITY_WALKABLE_ZONES,
   GARAGE_BOUNDS,
   GARAGE_INTERACT_SPOT,
+  isInsideInterior,
 } from './cityLayout';
+import {
+  MEZZANINE_OBSTACLES,
+  MEZZANINE_WALKABLE_ZONES,
+  isOnMezzanineDeck,
+  isInMezzanineRegion,
+  MEZZANINE_DECK,
+  STAIRS,
+  MEZZ_CORRIDOR,
+} from './mezzanineLayout';
+import {
+  BET_PAVILION,
+  CIRCUIT_OBSTACLES,
+  CIRCUIT_ZONE,
+  isInCircuitRegion,
+} from './raceLayout';
 import {
   BoothConfig,
   HiddenChestConfig,
@@ -13,8 +29,72 @@ import {
   WalkableZone,
 } from './config';
 
-export const ALL_WALKABLE_ZONES: WalkableZone[] = [...WALKABLE_ZONES, ...CITY_WALKABLE_ZONES];
-export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [...STATIC_OBSTACLES, ...CITY_STATIC_OBSTACLES];
+export const ALL_WALKABLE_ZONES: WalkableZone[] = [
+  ...WALKABLE_ZONES,
+  ...CITY_WALKABLE_ZONES,
+  ...MEZZANINE_WALKABLE_ZONES,
+  CIRCUIT_ZONE,
+];
+export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
+  ...STATIC_OBSTACLES,
+  ...CITY_STATIC_OBSTACLES,
+  ...MEZZANINE_OBSTACLES,
+  ...CIRCUIT_OBSTACLES,
+];
+
+/**
+ * Blocs de collision caméra avec hauteurs inférées par identifiant.
+ * Permet au raycast caméra de passer AU-DESSUS du mobilier bas tout en restant
+ * bloqué par les murs pleins.
+ */
+export interface CameraBlocker {
+  x: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+  y0: number;
+  h: number;
+}
+
+export function inferCameraBlockHeight(id: string): { y0: number; h: number } {
+  if (id.startsWith('mezz-corridor-wall') || id.startsWith('mezz-stairs-wall')) return { y0: 0, h: 3.8 };
+  if (id.startsWith('mezz-wall-') || id.startsWith('mezz-divider')) return { y0: 4.55, h: 4.7 };
+  if (id.startsWith('mezz-foyer-') || id.startsWith('mezz-lounge') || id.startsWith('mezz-bar')) return { y0: 4.55, h: 1.4 };
+  if (id.startsWith('mezz-vip-') || id.startsWith('mezz-piano') || id.startsWith('mezz-lounge-sofa2')) return { y0: 4.55, h: 1.5 };
+  if (id.startsWith('mezz-cardtable')) return { y0: 4.55, h: 1.6 };
+  if (id.startsWith('mezz-slotcab')) return { y0: 4.55, h: 2.0 };
+  if (id.startsWith('track-bar-')) return { y0: 0, h: 1.1 };
+  if (id.startsWith('circ-fence-') || id.startsWith('circ-road-wall')) return { y0: 0, h: 1.3 };
+  if (id.startsWith('pav-wall-')) return { y0: 0, h: 4.3 };
+  if (id.startsWith('pav-counter') || id.startsWith('pav-screen')) return { y0: 0, h: 1.5 };
+  if (id.startsWith('circ-grandstand')) return { y0: 0, h: 4.8 };
+  if (id.startsWith('booth-')) return { y0: 0, h: 2.8 };
+  if (id.startsWith('hidden-')) return { y0: 0, h: 1.0 };
+  if (id.startsWith('city-cafe-')) return { y0: 0, h: 1.4 };
+  if (id.startsWith('city-bench-')) return { y0: 0, h: 1.0 };
+  if (id.startsWith('city-tree-')) return { y0: 0, h: 2.2 };
+  if (id.startsWith('city-lamp-')) return { y0: 0, h: 4.2 };
+  if (id.includes('fountain')) return { y0: 0, h: 2.6 };
+  if (id.includes('-wall-')) return { y0: 0, h: 4.3 };
+  if (id.startsWith('bld-')) return { y0: 0, h: 9.5 };
+  if (id.startsWith('bakery-') || id.startsWith('cinema-') || id.startsWith('bank-') || id.startsWith('hotel-')) return { y0: 0, h: 1.6 };
+  if (id.startsWith('garage-') && !id.startsWith('garage-wall')) return { y0: 0, h: 2.0 };
+  if (id.startsWith('shop-')) return { y0: 0, h: 1.7 };
+  // Murs du palais, piliers, bars VIP, tour de l'horloge, etc. : hauteur pleine
+  return { y0: 0, h: 8.0 };
+}
+
+export const CAMERA_BLOCKERS: CameraBlocker[] = ALL_STATIC_OBSTACLES.map((box) => {
+  const inferred = inferCameraBlockHeight(box.id);
+  return {
+    x: box.x,
+    z: box.z,
+    halfW: box.halfW,
+    halfD: box.halfD,
+    y0: box.y0 ?? inferred.y0,
+    h: box.h ?? inferred.h,
+  };
+});
 
 export interface Vec2XZ {
   x: number;
@@ -193,11 +273,24 @@ export function isNearGarage(pos: Vec2XZ): boolean {
 }
 
 /**
- * Human-readable salon, corridor, or city district label for current XZ coordinates.
+ * Human-readable salon, corridor, city district, interior, mezzanine, or circuit label
+ * for current XZ coordinates.
  */
 export function getRoomLabelAt(pos: Vec2XZ): string {
   // Exterior Candy City districts (z > 37)
   if (pos.z > 37) {
+    if (isInCircuitRegion(pos.x, pos.z)) {
+      if (
+        pos.x >= BET_PAVILION.minX &&
+        pos.x <= BET_PAVILION.maxX &&
+        pos.z >= BET_PAVILION.minZ &&
+        pos.z <= BET_PAVILION.maxZ
+      ) {
+        return 'Pavillon des Paris';
+      }
+      if (pos.z <= 129.6) return 'Route du Circuit';
+      return 'Circuit Vitesse Bonbon';
+    }
     if (
       pos.x >= GARAGE_BOUNDS.minX &&
       pos.x <= GARAGE_BOUNDS.maxX &&
@@ -206,6 +299,8 @@ export function getRoomLabelAt(pos: Vec2XZ): string {
     ) {
       return 'Garage Candy Motors';
     }
+    const interior = isInsideInterior(pos);
+    if (interior) return interior.name;
     if (pos.z <= 38.2 && Math.abs(pos.x) <= 4.5) return 'Porte du Casino';
     if (pos.z < 50.8 && Math.abs(pos.x) < 26) return 'Parvis du Candy Casino';
     if (pos.z < 50.8) return 'Esplanade Nord';
@@ -219,6 +314,25 @@ export function getRoomLabelAt(pos: Vec2XZ): string {
     if (pos.x <= -31) return 'Quartier Ouest · Hôtel';
     if (pos.x >= 31) return 'Quartier Est · Banque';
     return 'Candy City';
+  }
+
+  // Étage Mezzanine (aile Est surélevée du casino)
+  if (isInMezzanineRegion(pos.x, pos.z)) {
+    if (pos.x >= MEZZANINE_DECK.minX) {
+      if (isOnMezzanineDeck(pos.x, pos.z)) {
+        if (pos.z >= -9.6) return 'Foyer de l’Étage';
+        if (pos.x <= 72.5) return 'Salon Céleste';
+        return 'Salon Néon';
+      }
+      return 'Grand Escalier Doré';
+    }
+    return 'Galerie Montante';
+  }
+  if (pos.x >= STAIRS.minX - 0.4 && pos.x <= STAIRS.maxX && Math.abs(pos.z) <= 3.4) {
+    return 'Grand Escalier Doré';
+  }
+  if (pos.x >= MEZZ_CORRIDOR.minX && pos.x <= MEZZ_CORRIDOR.maxX && Math.abs(pos.z) <= 4.4) {
+    return 'Galerie Montante';
   }
 
   // Check exact salons first (non-overlapping), then corridors

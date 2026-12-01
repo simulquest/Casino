@@ -18,6 +18,10 @@ import { RpsGame } from './games/RpsGame';
 import { ScratchGame } from './games/ScratchGame';
 import { SlotMachineGame } from './games/SlotMachineGame';
 import { TowerGame } from './games/TowerGame';
+import { WarGame } from './games/WarGame';
+import { ArcadeReflexGame } from './games/ArcadeReflexGame';
+import { PokerGame } from './games/PokerGame';
+import { RaceBetGame } from './games/RaceBetGame';
 import { WheelGame } from './games/WheelGame';
 
 interface MiniGameModalProps {
@@ -200,6 +204,18 @@ export const MiniGameModal: React.FC<MiniGameModalProps> = ({
         )}
         {booth.id === 'tower' && (
           <TowerGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'war' && (
+          <WarGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'arcade' && (
+          <ArcadeReflexGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'poker' && (
+          <PokerGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
+        )}
+        {booth.id === 'racebet' && (
+          <RaceBetGame balance={balance} bet={bet} onChangeBet={setBet} onApplyOutcome={onApplyOutcome} />
         )}
 
         <button

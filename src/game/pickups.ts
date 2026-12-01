@@ -34,6 +34,18 @@ export const WORLD_PICKUPS: WorldPickupConfig[] = [
   { id: 'pk-west', x: -32.0, z: 0, value: 10, colorHex: 0x60a5fa },
   { id: 'pk-east', x: 32.0, z: 0, value: 10, colorHex: 0x2dd4bf },
   { id: 'pk-sanctuary', x: 0, z: -50.2, value: 15, colorHex: 0xfde047 },
+  // Étage Mezzanine & galerie montante
+  { id: 'pk-mezz-corridor', x: 44.0, z: 0, value: 8, colorHex: 0x38bdf8 },
+  { id: 'pk-mezz-foyer', x: 71.0, z: -3.2, value: 12, colorHex: 0x7dd3fc },
+  { id: 'pk-mezz-celeste', x: 64.5, z: -54.0, value: 14, colorHex: 0xf472b6 },
+  // Intérieurs de Candy City
+  { id: 'pk-bakery', x: -22.6, z: 82.2, value: 10, colorHex: 0xfb7185 },
+  { id: 'pk-bank', x: 53.6, z: 74.4, value: 12, colorHex: 0xfacc15 },
+  { id: 'pk-cinema', x: 25.4, z: 73.9, value: 10, colorHex: 0xa78bfa },
+  { id: 'pk-hotel', x: -50.4, z: 66.2, value: 12, colorHex: 0xf0abfc },
+  // Circuit Vitesse Bonbon
+  { id: 'pk-circuit-road', x: 0, z: 127.4, value: 8, colorHex: 0xfb923c },
+  { id: 'pk-circuit-infield', x: 0, z: 157.0, value: 12, colorHex: 0x34d399 },
 ];
 
 export function createPickupStates(): WorldPickupState[] {

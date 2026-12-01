@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NpcAgentState, createInitialNpcAgents, stepNpcAgent } from '../game/npcLogic';
+import { getGroundYAt } from '../game/worldGround';
 
 interface NpcVisual {
   agent: NpcAgentState;
@@ -172,7 +173,7 @@ export function buildNpcSystem(): NpcSystemHandles {
       } else {
         moved = stepNpcAgent(n.agent, dt);
       }
-      n.root.position.set(n.agent.x, 0, n.agent.z);
+      n.root.position.set(n.agent.x, getGroundYAt(n.agent.x, n.agent.z), n.agent.z);
       n.root.rotation.y = n.agent.yaw;
 
       const movingRatio = moved > 0.0005 ? 1 : 0;

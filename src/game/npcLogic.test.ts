@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialNpcAgents, stepNpcAgent } from './npcLogic';
-import { constrainToWalkableZones } from './collision';
-import { NPC_RADIUS, WALKABLE_ZONES } from './config';
+import { ALL_WALKABLE_ZONES, constrainToWalkableZones } from './collision';
+import { NPC_RADIUS } from './config';
 
 test('all NPC agents spawn on valid walkable positions and roam smoothly across rooms', () => {
   const npcs = createInitialNpcAgents(() => 0.35);
@@ -16,7 +16,7 @@ test('all NPC agents spawn on valid walkable positions and roam smoothly across 
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       stepNpcAgent(npc, 0.05, () => 0.5);
-      const clamped = constrainToWalkableZones({ x: npc.x, z: npc.z }, NPC_RADIUS, WALKABLE_ZONES);
+      const clamped = constrainToWalkableZones({ x: npc.x, z: npc.z }, NPC_RADIUS, ALL_WALKABLE_ZONES);
       assert.ok(Math.abs(clamped.x - npc.x) < 0.05, `${npc.id} stayed in walkable zones (x=${npc.x})`);
       assert.ok(Math.abs(clamped.z - npc.z) < 0.05, `${npc.id} stayed in walkable zones (z=${npc.z})`);
       maxDist[i] = Math.max(maxDist[i], Math.hypot(npc.x - initialPositions[i].x, npc.z - initialPositions[i].z));

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { soundEngine } from './audio/soundEngine';
 import { GameHud } from './components/GameHud';
 import { GarageModal } from './components/GarageModal';
+import { ShopModal } from './components/ShopModal';
 import { MiniGameModal } from './components/MiniGameModal';
 import { NpcDialogueCard } from './components/NpcDialogueCard';
 import { PassportModal } from './components/PassportModal';
@@ -51,9 +52,16 @@ import {
   purchaseGarageCar,
   saveGarageState,
 } from './game/garage';
-import { CasinoEngine, DrivingHudState, JoystickInput, MovementHudState } from './scene/CasinoEngine';
+import { CasinoEngine, CircuitNearState, DrivingHudState, JoystickInput, MovementHudState, RaceHudState } from './scene/CasinoEngine';
+import {
+  ShopConfig,
+  ShopItem,
+  getPerkLevel,
+  rollTicketOutcome,
+  validatePurchase,
+} from './game/shop';
 
-type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage';
+type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage' | 'shop';
 
 function getInitialScreenState(): GameScreenState {
   if (typeof window === 'undefined') return 'title';
@@ -82,6 +90,12 @@ export default function App() {
     activeCarName: null,
     speedKmh: 0,
   });
+  const [raceState, setRaceState] = useState<RaceHudState | null>(null);
+  const [circuitNear, setCircuitNear] = useState<CircuitNearState>({
+    nearRaceStart: false,
+    nearLoaner: false,
+    isDriving: false,
+  });
   const [activeNpc, setActiveNpc] = useState<{ npc: NpcAgentState; lineIndex: number; tipGranted: number | null } | null>(
     null,
   );
@@ -100,6 +114,8 @@ export default function App() {
   });
   const [activeBooth, setActiveBooth] = useState<BoothConfig | null>(null);
   const [overlayPanel, setOverlayPanel] = useState<OverlayPanel>('none');
+  const [nearShop, setNearShop] = useState<ShopConfig | null>(null);
+  const [shopPanel, setShopPanel] = useState<ShopConfig | null>(null);
   const [muted, setMuted] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -118,6 +134,10 @@ export default function App() {
   overlayPanelRef.current = overlayPanel;
   openedChestsRef.current = openedChests;
   progressionRef.current = progression;
+  const shopPanelRef = useRef<ShopConfig | null>(null);
+  shopPanelRef.current = shopPanel;
+  const candiesRef = useRef(candies);
+  candiesRef.current = candies;
 
   const showToast = useCallback((message: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -154,9 +174,11 @@ export default function App() {
 
       engineRef.current?.markChestOpened(chest.id);
       soundEngine.playWin(true);
-      setCandies((prev) => applyHiddenChestReward(prev, chest.reward));
-      setLastDelta({ amount: chest.reward, key: Date.now() });
-      showToast(`${chest.label} ouvert ! +${chest.reward} bonbons`);
+      const coffreLevel = getPerkLevel(progressionRef.current.ownedPerks, 'coffre');
+      const boostedReward = Math.round(chest.reward * (1 + 0.25 * coffreLevel));
+      setCandies((prev) => applyHiddenChestReward(prev, boostedReward));
+      setLastDelta({ amount: boostedReward, key: Date.now() });
+      showToast(`${chest.label} ouvert ! +${boostedReward} bonbons`);
     },
     [showToast],
   );
@@ -202,6 +224,77 @@ export default function App() {
     },
     [showToast],
   );
+
+  const handleRaceFinished = useCallback(
+    (placement: number, reward: number) => {
+      soundEngine.playWin(placement === 1);
+      setCandies((prev) => prev + reward);
+      setLastDelta({ amount: reward, key: Date.now() });
+      setConfettiKey((k) => k + 1);
+      const placementLabel =
+        placement === 1 ? '1re place 🥇' : placement === 2 ? '2e place 🥈' : placement === 3 ? '3e place 🥉' : '4e place';
+      showToast(`Grand Prix terminé : ${placementLabel} ! +${reward} bonbons`);
+    },
+    [showToast],
+  );
+
+  const handleBuyShopItem = useCallback(
+    (item: ShopItem) => {
+      if (screenStateRef.current !== 'playing' || !shopPanelRef.current) return;
+      const perkLevel =
+        item.effect.kind === 'perk' ? getPerkLevel(progressionRef.current.ownedPerks, item.effect.perkId) : 0;
+      const check = validatePurchase(candiesRef.current, item, perkLevel);
+      if (!check.ok) {
+        soundEngine.playLoss();
+        showToast(check.reason ?? 'Achat impossible');
+        return;
+      }
+
+      if (item.effect.kind === 'perk') {
+        const perkId = item.effect.perkId;
+        setProgression((prev) => ({
+          ...prev,
+          ownedPerks: {
+            ...prev.ownedPerks,
+            [perkId]: Math.min(item.maxLevel ?? 1, getPerkLevel(prev.ownedPerks, perkId) + 1),
+          },
+        }));
+        setCandies((prev) => prev - check.cost);
+        soundEngine.playWin(false);
+        showToast(`${item.name} niveau ${perkLevel + 1} acquis ! (-${check.cost} bonbons)`);
+        return;
+      }
+
+      setCandies((prev) => prev - check.cost);
+      if (item.effect.kind === 'lottery') {
+        const out = rollTicketOutcome();
+        if (out.payout > 0) {
+          setCandies((prev) => prev + out.payout);
+          setLastDelta({ amount: out.payout - check.cost, key: Date.now() });
+          setConfettiKey((k) => k + 1);
+          soundEngine.playWin(out.payout >= 250);
+        } else {
+          soundEngine.playLoss();
+        }
+        showToast(out.label);
+        return;
+      }
+
+      engineRef.current?.applyShopEffect(item.effect);
+      soundEngine.playClick();
+      showToast(`${item.name} consommé ! (-${check.cost} bonbons)`);
+    },
+    [showToast],
+  );
+
+  const handleStartRace = useCallback(() => {
+    engineRef.current?.startRaceCountdown();
+  }, []);
+
+  const handleBoardLoaner = useCallback(() => {
+    engineRef.current?.boardRaceLoaner();
+    showToast('Monoplace Prêtée au volant ! Rendez-vous à la ligne de départ.');
+  }, [showToast]);
 
   const handleRoomChange = useCallback((roomLabel: string) => {
     setCurrentRoom(roomLabel);
@@ -270,6 +363,14 @@ export default function App() {
         onMovementHudUpdate: setMovementHud,
         onRoomChange: handleRoomChange,
         onMinimapUpdate: setMinimapSnapshot,
+        onRaceStateChange: setRaceState,
+        onRaceFinished: handleRaceFinished,
+        onCircuitNearChange: setCircuitNear,
+        onNearShopChange: setNearShop,
+        onOpenShopRequest: (shop: ShopConfig) => {
+          setShopPanel(shop);
+          setOverlayPanel('shop');
+        },
       });
 
       const initialOutfit =
@@ -277,6 +378,15 @@ export default function App() {
       engine.setOutfitColors(initialOutfit.suitHex, initialOutfit.accentHex, initialOutfit.hatHex);
       engine.setScreenState(screenStateRef.current);
       engineRef.current = engine;
+
+      // Hook QA/debug (tests automatisés & support) — sans effet sur le gameplay normal
+      (window as unknown as Record<string, unknown>).__casino = {
+        teleport: (zoneId: string) => engineRef.current?.teleportToZone(zoneId),
+        boardLoaner: () => engineRef.current?.boardRaceLoaner(),
+        placeCar: (x: number, z: number) => engineRef.current?.debugPlaceCar(x, z),
+        warp: (x: number, z: number) => engineRef.current?.debugPlacePlayer(x, z),
+        startRace: () => engineRef.current?.startRaceCountdown(),
+      };
       setWebglError(null);
     } catch (err) {
       setWebglError(err instanceof Error ? err.message : 'WebGL indisponible');
@@ -287,7 +397,7 @@ export default function App() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange]);
+  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished]);
 
   const handleStart = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -310,9 +420,12 @@ export default function App() {
       const prog = progressionRef.current;
       const boosted = computeBoostedPayout(bet, basePayout, prog.totalWon, prog.winStreak);
       const finalPayout = boosted.finalPayout;
+      const trefleLevel = getPerkLevel(prog.ownedPerks, 'trefle');
+      const trefleBonus =
+        trefleLevel > 0 && finalPayout > bet ? Math.round((finalPayout - bet) * 0.03 * trefleLevel) : 0;
 
       setCandies((prev) => {
-        const next = applyWagerOutcome(prev, bet, finalPayout);
+        const next = applyWagerOutcome(prev, bet, finalPayout) + trefleBonus;
         const net = next - prev;
         setLastDelta({ amount: net, key: Date.now() });
         return next;
@@ -602,6 +715,13 @@ export default function App() {
             minimapSnapshot={minimapSnapshot}
             modalOpen={anyModalOpen}
             muted={muted}
+            raceState={raceState}
+            circuitNear={circuitNear}
+            nearShop={nearShop}
+            onOpenShop={(shop) => {
+              setShopPanel(shop);
+              setOverlayPanel('shop');
+            }}
             onToggleMute={handleToggleMute}
             onPause={() => setScreenState('paused')}
             onOpenPassport={() => setOverlayPanel('passport')}
@@ -615,6 +735,8 @@ export default function App() {
             onDash={() => engineRef.current?.triggerDash()}
             onSprintToggle={(held) => engineRef.current?.setSprintHeld(held)}
             onRescueCandies={handleRescueCandies}
+            onStartRace={handleStartRace}
+            onBoardLoaner={handleBoardLoaner}
           />
         </>
       )}
@@ -668,6 +790,16 @@ export default function App() {
           selectedCarId={garageState.selectedCarId}
           onBuyCar={handleBuyCar}
           onDriveCar={handleDriveCar}
+          onClose={() => setOverlayPanel('none')}
+        />
+      )}
+
+      {screenState === 'playing' && overlayPanel === 'shop' && shopPanel && (
+        <ShopModal
+          shop={shopPanel}
+          balance={candies}
+          perkLevels={progression.ownedPerks}
+          onBuy={handleBuyShopItem}
           onClose={() => setOverlayPanel('none')}
         />
       )}

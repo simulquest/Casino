@@ -888,3 +888,190 @@ export function applyHiddenChestReward(balance: number, reward: number): number 
 }
 
 
+
+// --- Bataille « Guerre Sucrée » (Salon Céleste · Mezzanine) ---
+
+export interface WarDuelResult {
+  playerCard: PlayingCard;
+  dealerCard: PlayingCard;
+  status: 'win' | 'lose' | 'tie';
+  payout: number;
+  message: string;
+}
+
+export function evaluateWarDuel(
+  playerCard: PlayingCard,
+  dealerCard: PlayingCard,
+  bet: number,
+): WarDuelResult {
+  const wager = Math.max(0, Math.round(bet));
+  if (playerCard.value > dealerCard.value) {
+    return {
+      playerCard,
+      dealerCard,
+      status: 'win',
+      payout: wager * 2,
+      message: `Votre ${playerCard.rank}${playerCard.suit} domine le ${dealerCard.rank}${dealerCard.suit} du croupier : gain ×2 !`,
+    };
+  }
+  if (playerCard.value < dealerCard.value) {
+    return {
+      playerCard,
+      dealerCard,
+      status: 'lose',
+      payout: 0,
+      message: `Le ${dealerCard.rank}${dealerCard.suit} du croupier écrase votre ${playerCard.rank}${playerCard.suit}... mise perdue.`,
+    };
+  }
+  return {
+    playerCard,
+    dealerCard,
+    status: 'tie',
+    payout: wager,
+    message: 'Égalité parfaite ! Votre mise vous est rendue (push).',
+  };
+}
+
+// --- Arcade « Éclair Réflexe » (Salon Céleste · Mezzanine) ---
+
+export const ARCADE_MAX_LEVEL = 5;
+/** Largeur (0..1) de la zone dorée par niveau. */
+export const ARCADE_ZONE_WIDTHS = [0.22, 0.18, 0.145, 0.11, 0.08];
+/** Multiplicateur bancaire atteint après chaque niveau réussi. */
+export const ARCADE_LEVEL_MULTIPLIERS = [1.4, 1.8, 2.3, 3.0, 4.0];
+
+export interface ArcadeStopResult {
+  level: number; // 1-based
+  success: boolean;
+  offset: number; // -1..1
+  bankedMultiplier: number; // multiplicateur courant après ce stop
+}
+
+export function evaluateArcadeStop(level: number, offset: number): ArcadeStopResult {
+  const idx = Math.max(0, Math.min(ARCADE_MAX_LEVEL - 1, Math.round(level) - 1));
+  const width = ARCADE_ZONE_WIDTHS[idx];
+  const success = Math.abs(offset) <= width;
+  const bankedMultiplier = success ? ARCADE_LEVEL_MULTIPLIERS[idx] : 0;
+  return { level: idx + 1, success, offset, bankedMultiplier };
+}
+
+// --- Candy Poker « Main Royale » (Salon Néon · Mezzanine) ---
+
+export type PokerHandRank =
+  | 'nothing'
+  | 'jacks'
+  | 'twopair'
+  | 'three'
+  | 'straight'
+  | 'flush'
+  | 'full'
+  | 'quad'
+  | 'straightflush'
+  | 'royal';
+
+export const POKER_PAYOUTS: Array<{ rank: PokerHandRank; label: string; multiplier: number }> = [
+  { rank: 'royal', label: 'Quinte Flush Royale', multiplier: 50 },
+  { rank: 'straightflush', label: 'Quinte Flush', multiplier: 30 },
+  { rank: 'quad', label: 'Carré', multiplier: 14 },
+  { rank: 'full', label: 'Full House', multiplier: 9 },
+  { rank: 'flush', label: 'Couleur', multiplier: 6 },
+  { rank: 'straight', label: 'Suite', multiplier: 4 },
+  { rank: 'three', label: 'Brelan', multiplier: 3 },
+  { rank: 'twopair', label: 'Double Paire', multiplier: 2 },
+  { rank: 'jacks', label: 'Paire (V+)', multiplier: 1.5 },
+  { rank: 'nothing', label: 'Rien', multiplier: 0 },
+];
+
+export interface PokerHandResult {
+  rank: PokerHandRank;
+  label: string;
+  payout: number;
+}
+
+
+export function evaluatePokerHand(hand: PlayingCard[], bet: number): PokerHandResult {
+  const wager = Math.max(0, Math.round(bet));
+  const values = hand.map((c) => (c.rank === 'A' ? 14 : c.rank === 'R' ? 13 : c.rank === 'D' ? 12 : c.rank === 'V' ? 11 : c.value)).sort((a, b) => a - b);
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  const groups = [...counts.values()].sort((a, b) => b - a);
+  const isFlush = hand.every((c) => c.suit === hand[0].suit);
+
+  let isStraight = false;
+  let isRoyal = false;
+  if (groups[0] === 1 && new Set(values).size === 5) {
+    isStraight = values[4] - values[0] === 4;
+    if (!isStraight && values.join(',') === '2,3,4,5,14') isStraight = true; // A-2-3-4-5
+    isRoyal = values.join(',') === '10,11,12,13,14';
+  }
+
+  let rank: PokerHandRank = 'nothing';
+  if (isRoyal && isFlush) rank = 'royal';
+  else if (isStraight && isFlush) rank = 'straightflush';
+  else if (groups[0] === 4) rank = 'quad';
+  else if (groups[0] === 3 && groups[1] === 2) rank = 'full';
+  else if (isFlush) rank = 'flush';
+  else if (isStraight) rank = 'straight';
+  else if (groups[0] === 3) rank = 'three';
+  else if (groups[0] === 2 && groups[1] === 2) rank = 'twopair';
+  else if (groups[0] === 2) {
+    const pairValue = [...counts.entries()].find(([, n]) => n === 2)![0];
+    rank = pairValue >= 11 ? 'jacks' : 'nothing';
+  }
+
+  const entry = POKER_PAYOUTS.find((p) => p.rank === rank)!;
+  return { rank, label: entry.label, payout: Math.round(wager * entry.multiplier) };
+}
+
+// --- Totalisateur « Pari Sucré » (Pavillon des Paris · Circuit) ---
+
+export interface RaceBetRunner {
+  id: string;
+  name: string;
+  colorCss: string;
+  odds: number;
+  /** Poids de tirage au sort (proportionnel à la probabilité de gagner). */
+  weight: number;
+}
+
+export const RACE_BET_RUNNERS: RaceBetRunner[] = [
+  { id: 'rb-eclair', name: 'Éclair Framboise', colorCss: '#f43f5e', odds: 2.2, weight: 45 },
+  { id: 'rb-tempete', name: 'Tempête Menthe', colorCss: '#10b981', odds: 3.4, weight: 28 },
+  { id: 'rb-fleche', name: 'Flèche Citron', colorCss: '#facc15', odds: 4.8, weight: 18 },
+  { id: 'rb-comete', name: 'Comète Violette', colorCss: '#c084fc', odds: 7.5, weight: 9 },
+];
+
+export function pickRaceBetWinner(rand = Math.random): string {
+  const total = RACE_BET_RUNNERS.reduce((sum, r) => sum + r.weight, 0);
+  let roll = rand() * total;
+  for (const runner of RACE_BET_RUNNERS) {
+    roll -= runner.weight;
+    if (roll <= 0) return runner.id;
+  }
+  return RACE_BET_RUNNERS[0].id;
+}
+
+export interface RaceBetResult {
+  winnerId: string;
+  pickedId: string;
+  won: boolean;
+  payout: number;
+  message: string;
+}
+
+export function evaluateRaceBet(pickedId: string, winnerId: string, bet: number): RaceBetResult {
+  const wager = Math.max(0, Math.round(bet));
+  const runner = RACE_BET_RUNNERS.find((r) => r.id === pickedId);
+  const won = pickedId === winnerId;
+  const payout = won && runner ? Math.round(wager * runner.odds) : 0;
+  const winnerName = RACE_BET_RUNNERS.find((r) => r.id === winnerId)?.name ?? winnerId;
+  return {
+    winnerId,
+    pickedId,
+    won,
+    payout,
+    message: won
+      ? `${winnerName} s'impose : pari gagnant ×${runner?.odds ?? 1} !`
+      : `${winnerName} gagne la course. Votre pari sur ${runner?.name ?? pickedId} est perdu.`,
+  };
+}

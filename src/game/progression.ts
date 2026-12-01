@@ -192,6 +192,8 @@ export interface PlayerProgressionState {
   dailyStreak: number;
   pickupsCollected: number;
   talkedNpcs: string[];
+  /** Niveaux de bonus permanents achetés en boutique (trefle, coffre...). */
+  ownedPerks: Record<string, number>;
 }
 
 export function createInitialProgression(): PlayerProgressionState {
@@ -211,6 +213,7 @@ export function createInitialProgression(): PlayerProgressionState {
     dailyStreak: 0,
     pickupsCollected: 0,
     talkedNpcs: [],
+    ownedPerks: {},
   } as PlayerProgressionState;
 }
 
@@ -249,6 +252,14 @@ export function loadProgression(storage?: Pick<Storage, 'getItem'>): PlayerProgr
       talkedNpcs: Array.isArray(parsed.talkedNpcs)
         ? parsed.talkedNpcs.filter((x): x is string => typeof x === 'string')
         : [],
+      ownedPerks:
+        parsed.ownedPerks && typeof parsed.ownedPerks === 'object' && !Array.isArray(parsed.ownedPerks)
+          ? Object.fromEntries(
+              Object.entries(parsed.ownedPerks as Record<string, unknown>)
+                .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && entry[1] >= 0)
+                .map(([k, v]) => [k, Math.floor(v)]),
+            )
+          : {},
     };
   } catch {
     return fallback;
@@ -462,6 +473,59 @@ const NPC_DIALOGUES: Record<string, NpcDialogueEntry> = {
       'Félicitations pour être arrivé jusqu’au Sanctuaire d’Or ! Un grand coffre de +75 bonbons repose dans l’angle nord-est.',
     ],
     tipReward: 25,
+  },
+  'npc-15': {
+    role: 'Hôtesse de l’Étage',
+    lines: [
+      'Bienvenue à l’Étage Mezzanine ! Prenez la Galerie Montante à l’Est du Salon Diamant, puis le Grand Escalier Doré.',
+      'Le Salon Céleste abrite la Bataille Sucrée et l’Arcade Éclair ; le Salon Néon propose le Candy Poker à ×50 !',
+    ],
+    tipReward: 15,
+  },
+  'npc-16': {
+    role: 'Maître Boulanger',
+    lines: [
+      'Entrez donc à la Pâtisserie Royale ! Nos gâteaux sont cuisinés à la vapeur de caramel depuis trois générations.',
+      'Astuce : un cristal doré brille près des tables du fond...',
+    ],
+    tipReward: 12,
+  },
+  'npc-17': {
+    role: 'Caissier de la Banque',
+    lines: [
+      'La Banque des Bonbons conserve les coffres des grands gagnants du casino. Le mien déborde de bonbons dorées !',
+    ],
+    tipReward: 12,
+  },
+  'npc-18': {
+    role: 'Caissière du Cinéma',
+    lines: [
+      'Ce soir : « Les Bonbons du Ciel » en grande avant-première ! Installez-vous, la séance est offerte aux joueurs VIP.',
+    ],
+    tipReward: 12,
+  },
+  'npc-19': {
+    role: 'Concierge du Grand Hôtel',
+    lines: [
+      'Le Grand Hôtel Caramel accueille les grands vainqueurs. Une suite secrète garde un coffre tout près du canapé...',
+    ],
+    tipReward: 15,
+  },
+  'npc-20': {
+    role: 'Bookmaker du Circuit',
+    lines: [
+      'Bienvenue au Pavillon des Paris ! Misez sur l’un des 4 coureurs du Totalisateur : les cotes montent jusqu’à ×7.5.',
+      'Et si vous voulez passer de spectateur à pilote, une Monoplace Prêtée attend sur la route d’accès !',
+    ],
+    tipReward: 15,
+  },
+  'npc-21': {
+    role: 'Maître de la Boutique VIP',
+    lines: [
+      'Bienvenue à la Boutique VIP de l’Étage ! Le Trèfle Doré augmente vos gains de +3% par niveau... pour toujours.',
+      'Le Coffre Renforcé bonifie chaque coffre secret de +25% par niveau. Un investissement qui rapporte gros !',
+    ],
+    tipReward: 15,
   },
 };
 

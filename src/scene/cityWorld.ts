@@ -8,6 +8,8 @@ import {
   CITY_ROADS,
   CITY_TREES,
   CityBuildingConfig,
+  ENTERABLE_INTERIORS,
+  INTERIOR_FURNITURE_LOCAL,
   GARAGE_BOUNDS,
   GARAGE_INTERACT_SPOT,
 } from '../game/cityLayout';
@@ -531,6 +533,159 @@ export function buildCityWorld(): CityWorldResult {
     }),
   );
 
+  /** Mobilier & décor low-poly des intérieurs visitables (coordonnées locales, porte +Z). */
+  const buildInteriorDecor = (
+    bGroup: THREE.Group,
+    cfg: CityBuildingConfig,
+    g: <T extends THREE.BufferGeometry>(geo: T) => T,
+    m: <T extends THREE.Material>(mat: T) => T,
+    t: <T extends THREE.Texture>(tex: T) => T,
+  ) => {
+    const floorY = 0.65;
+    const furniture = INTERIOR_FURNITURE_LOCAL[cfg.id] ?? [];
+    const woodMat = m(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 }));
+    const darkWoodMat = m(new THREE.MeshStandardMaterial({ color: 0x4a2c1a, roughness: 0.6 }));
+    const goldMat = m(new THREE.MeshPhysicalMaterial({ color: 0xf4c44e, metalness: 0.85, roughness: 0.24 }));
+    const lampMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xfff7d6, emissive: 0xffc46b, emissiveIntensity: 1.4, roughness: 0.2 }),
+    );
+    const velvetMat = m(new THREE.MeshStandardMaterial({ color: cfg.roofColor, roughness: 0.8, flatShading: true }));
+
+    // Mobilier générique à partir des specs (corps en bois sombre + plateau doré)
+    for (const f of furniture) {
+      const bodyH = f.id.includes('screen') || f.id.includes('stairs') ? 1.0 : 1.0;
+      const body = new THREE.Mesh(g(new THREE.BoxGeometry(f.halfW * 2, bodyH, f.halfD * 2)), darkWoodMat);
+      body.position.set(f.lx, floorY + bodyH / 2, f.lz);
+      body.castShadow = true;
+      bGroup.add(body);
+      if (!f.id.includes('screen') && !f.id.includes('stairs')) {
+        const top = new THREE.Mesh(g(new THREE.BoxGeometry(f.halfW * 2 + 0.24, 0.12, f.halfD * 2 + 0.24)), goldMat);
+        top.position.set(f.lx, floorY + bodyH + 0.06, f.lz);
+        bGroup.add(top);
+      }
+    }
+
+    // Lampes suspendues (3 per style)
+    const pendant = new THREE.Mesh(g(new THREE.SphereGeometry(0.18, 10, 10)), lampMat);
+    for (const px of [-2.4, 0, 2.4]) {
+      const lamp = pendant.clone();
+      lamp.position.set(px, floorY + 2.9, -1.0);
+      bGroup.add(lamp);
+      const wire = new THREE.Mesh(g(new THREE.CylinderGeometry(0.02, 0.02, 0.7, 6)), darkTrimMat);
+      wire.position.set(px, floorY + 3.3, -1.0);
+      bGroup.add(wire);
+    }
+
+    if (cfg.style === 'bakery') {
+      // Gâteaux sur le comptoir + étals de baguettes murales
+      const cakeColors = [0xf9a8d4, 0xfde68a, 0xfca5a5];
+      for (let i = 0; i < 3; i++) {
+        const cake = new THREE.Mesh(g(new THREE.CylinderGeometry(0.26, 0.3, 0.34, 12)), m(new THREE.MeshStandardMaterial({ color: cakeColors[i], roughness: 0.5 })));
+        cake.position.set(-1.4 + i * 1.3, floorY + 1.28, -4.9);
+        bGroup.add(cake);
+        const cherry = new THREE.Mesh(g(new THREE.SphereGeometry(0.08, 8, 8)), m(new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.3 })));
+        cherry.position.set(-1.4 + i * 1.3, floorY + 1.5, -4.9);
+        bGroup.add(cherry);
+      }
+      const ovenDoor = new THREE.Mesh(g(new THREE.BoxGeometry(1.6, 0.8, 0.1)), darkTrimMat);
+      ovenDoor.position.set(-3.4, floorY + 0.75, -4.35);
+      bGroup.add(ovenDoor);
+      const ovenPipe = new THREE.Mesh(g(new THREE.CylinderGeometry(0.14, 0.14, 1.6, 8)), darkTrimMat);
+      ovenPipe.position.set(-3.4, floorY + 2.4, -5.2);
+      bGroup.add(ovenPipe);
+      for (let s = 0; s < 2; s++) {
+        const shelf = new THREE.Mesh(g(new THREE.BoxGeometry(3.2, 0.1, 0.5)), woodMat);
+        shelf.position.set(0.6, floorY + 1.8 + s * 0.8, -5.6);
+        bGroup.add(shelf);
+        for (let b = 0; b < 4; b++) {
+          const baguette = new THREE.Mesh(g(new THREE.CapsuleGeometry(0.09, 0.5, 4, 8)), m(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 })));
+          baguette.rotation.z = Math.PI / 2;
+          baguette.position.set(-0.8 + b * 0.9, floorY + 2.0 + s * 0.8, -5.6);
+          bGroup.add(baguette);
+        }
+      }
+    } else if (cfg.style === 'cinema') {
+      // Écran lumineux +.projecteur + étoiles au plafond + moquette rouge
+      const screenMat = m(
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x93c5fd, emissiveIntensity: 0.8, roughness: 0.3 }),
+      );
+      const screen = new THREE.Mesh(g(new THREE.PlaneGeometry(6.6, 2.4)), screenMat);
+      screen.position.set(0, floorY + 1.9, -6.1);
+      bGroup.add(screen);
+      const projector = new THREE.Mesh(g(new THREE.BoxGeometry(0.5, 0.5, 0.7)), darkTrimMat);
+      projector.position.set(0, floorY + 2.9, 2.2);
+      bGroup.add(projector);
+      const starMat = m(new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xfde047, emissiveIntensity: 1.2 }));
+      for (let i = 0; i < 12; i++) {
+        const star = new THREE.Mesh(g(new THREE.SphereGeometry(0.07, 6, 6)), starMat);
+        star.position.set(-3.4 + (i % 6) * 1.4, floorY + 3.45, -4.5 + Math.floor(i / 6) * 3.2);
+        bGroup.add(star);
+      }
+      const popcornGlass = new THREE.Mesh(g(new THREE.BoxGeometry(0.5, 0.7, 0.5)), m(new THREE.MeshStandardMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.55, roughness: 0.2 })));
+      popcornGlass.position.set(3.6, floorY + 1.45, 4.4);
+      bGroup.add(popcornGlass);
+      const popcornTop = new THREE.Mesh(g(new THREE.BoxGeometry(0.6, 0.25, 0.6)), m(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })));
+      popcornTop.position.set(3.6, floorY + 1.9, 4.4);
+      bGroup.add(popcornTop);
+    } else if (cfg.style === 'bank') {
+      // Barreaux de guichet, porte de coffre-fort, piles de pièces dorées
+      for (let i = 0; i < 6; i++) {
+        const bar = new THREE.Mesh(g(new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8)), goldMat);
+        bar.position.set(-2.2 + i * 0.9, floorY + 1.75, -3.85);
+        bGroup.add(bar);
+      }
+      const vaultDoor = new THREE.Mesh(g(new THREE.CylinderGeometry(1.0, 1.0, 0.4, 20)), m(new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.7, roughness: 0.3 })));
+      vaultDoor.rotation.x = Math.PI / 2;
+      vaultDoor.position.set(5.1, floorY + 1.5, 0);
+      bGroup.add(vaultDoor);
+      const vaultHub = new THREE.Mesh(g(new THREE.CylinderGeometry(0.22, 0.22, 0.55, 12)), goldMat);
+      vaultHub.rotation.x = Math.PI / 2;
+      vaultHub.position.set(5.35, floorY + 1.5, 0);
+      bGroup.add(vaultHub);
+      for (let c = 0; c < 5; c++) {
+        const coinStack = new THREE.Mesh(g(new THREE.CylinderGeometry(0.16, 0.16, 0.14 + (c % 3) * 0.12, 10)), goldMat);
+        coinStack.position.set(-4.6, floorY + 0.4, 2.6 + c * 0.42);
+        bGroup.add(coinStack);
+      }
+      const chand = new THREE.Mesh(g(new THREE.SphereGeometry(0.3, 10, 10)), lampMat);
+      chand.position.set(0, floorY + 3.0, 0);
+      bGroup.add(chand);
+    } else if (cfg.style === 'hotel') {
+      // Tapis rouge, cloche de réception, escalier d'honneur, cadres muraux
+      const carpet = new THREE.Mesh(g(new THREE.PlaneGeometry(1.8, cfg.depth - 2.4)), m(new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1 })));
+      carpet.rotation.x = -Math.PI / 2;
+      carpet.position.set(0, floorY + 0.09, 0.4);
+      bGroup.add(carpet);
+      const bell = new THREE.Mesh(g(new THREE.SphereGeometry(0.12, 10, 10)), goldMat);
+      bell.position.set(-0.7, floorY + 1.28, -4.4);
+      bGroup.add(bell);
+      for (let s = 0; s < 5; s++) {
+        const step = new THREE.Mesh(g(new THREE.BoxGeometry(1.7, 0.18, 0.42)), woodMat);
+        step.position.set(4.9, floorY + 0.3 + s * 0.34, -4.5 + s * 0.4);
+        bGroup.add(step);
+      }
+      const banister = new THREE.Mesh(g(new THREE.BoxGeometry(0.08, 0.08, 2.4)), goldMat);
+      banister.rotation.x = -0.62;
+      banister.position.set(4.0, floorY + 1.35, -4.0);
+      bGroup.add(banister);
+      const frameGeo = g(new THREE.BoxGeometry(0.9, 1.3, 0.08));
+      for (const [fx, fz, ry] of [
+        [-4.9, -2.0, Math.PI / 2],
+        [-4.9, 1.6, Math.PI / 2],
+      ] as Array<[number, number, number]>) {
+        const frame = new THREE.Mesh(frameGeo, goldMat);
+        frame.position.set(fx, floorY + 1.9, fz);
+        frame.rotation.y = ry;
+        bGroup.add(frame);
+      }
+      const chand = new THREE.Mesh(g(new THREE.SphereGeometry(0.26, 10, 10)), lampMat);
+      chand.position.set(0, floorY + 3.0, 1.5);
+      bGroup.add(chand);
+    }
+    void velvetMat;
+    void t;
+  };
+
   const buildLowPolyBuilding = (cfg: CityBuildingConfig) => {
     const bGroup = new THREE.Group();
     bGroup.position.set(cfg.x, 0.08, cfg.z);
@@ -556,25 +711,100 @@ export function buildCityWorld(): CityWorldResult {
     plinth.receiveShadow = true;
     bGroup.add(plinth);
 
-    // Main body
-    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), wallMat);
-    body.position.y = 0.65 + h * 0.5;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    bGroup.add(body);
+    const interiorSpec = ENTERABLE_INTERIORS.find((e) => e.id === cfg.id);
+    if (interiorSpec) {
+      // --- Coquille creuse visitable : porte sur la face locale +Z ---
+      const wallT = 0.45;
+      const intH = 3.6;
+      const doorHalf = interiorSpec.door.halfWidth;
+
+      const intFloorMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: cfg.style === 'bank' ? 0xd6d3d1 : cfg.style === 'cinema' ? 0x3b0764 : 0x6b3a24,
+          roughness: 0.5,
+          metalness: 0.06,
+        }),
+      );
+      const floorSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.8, 0.12, d - 0.8)), intFloorMat);
+      floorSlab.position.set(0, 0.65 + 0.06, 0);
+      floorSlab.receiveShadow = true;
+      bGroup.add(floorSlab);
+
+      // Mur avant percé (2 segments + linteau au-dessus de la porte 2.8m)
+      const segW = (w - doorHalf * 2) / 2;
+      for (const sx of [-(doorHalf + segW / 2), doorHalf + segW / 2]) {
+        const seg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(segW + 0.05, intH, wallT)), wallMat);
+        seg.position.set(sx, 0.65 + intH / 2, d / 2 - wallT / 2);
+        seg.castShadow = true;
+        bGroup.add(seg);
+      }
+      const doorLintel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorHalf * 2, intH - 2.8, wallT)), wallMat);
+      doorLintel.position.set(0, 0.65 + 2.8 + (intH - 2.8) / 2, d / 2 - wallT / 2);
+      bGroup.add(doorLintel);
+
+      // Mur arrière & murs latéraux
+      const backWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, intH, wallT)), wallMat);
+      backWall.position.set(0, 0.65 + intH / 2, -d / 2 + wallT / 2);
+      backWall.receiveShadow = true;
+      bGroup.add(backWall);
+      for (const sx of [-1, 1]) {
+        const sideWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(wallT, intH, d - wallT * 2)), wallMat);
+        sideWall.position.set(sx * (w / 2 - wallT / 2), 0.65 + intH / 2, 0);
+        bGroup.add(sideWall);
+      }
+
+      // Plafond intérieur
+      const intCeil = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.5, 0.2, d - 0.5)), darkTrimMat);
+      intCeil.position.set(0, 0.65 + intH + 0.1, 0);
+      bGroup.add(intCeil);
+
+      // Coquille haute : étages supérieurs extérieurs (évite le vide entre le
+      // plafond intérieur et le toit — « murs manquants » corrigés)
+      const upperH = Math.max(0.4, h - intH - 0.15);
+      const upperShell = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, upperH, d)), wallMat);
+      upperShell.position.set(0, 0.65 + intH + 0.2 + upperH / 2, 0);
+      upperShell.castShadow = true;
+      bGroup.add(upperShell);
+      const upperBelt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.14, 0.34, d + 0.14)), accentMat);
+      upperBelt.position.set(0, 0.65 + intH + 0.3, 0);
+      bGroup.add(upperBelt);
+
+      // Encadrement doré de la porte
+      for (const s of [-1, 1]) {
+        const jamb = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.26, 2.95, 0.6)), accentMat);
+        jamb.position.set(s * (doorHalf + 0.13), 0.65 + 1.47, d / 2 + 0.06);
+        bGroup.add(jamb);
+      }
+      const doorHeader = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(doorHalf * 2 + 0.5, 0.3, 0.62)), accentMat);
+      doorHeader.position.set(0, 0.65 + 2.97, d / 2 + 0.06);
+      bGroup.add(doorHeader);
+
+      // Mobilier & décor par métier
+      buildInteriorDecor(bGroup, cfg, trackGeo, trackMat, trackTex);
+    } else {
+      // Main body
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), wallMat);
+      body.position.y = 0.65 + h * 0.5;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      bGroup.add(body);
+    }
 
     // Upper cornice belt
     const cornice = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.45, 0.42, d + 0.45)), creamStoneMat);
     cornice.position.y = 0.65 + h + 0.15;
     bGroup.add(cornice);
 
-    // Front double shop/lobby doorway (+Z in local space)
-    const doorFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 2.7, 0.25)), darkTrimMat);
-    doorFrame.position.set(0, 0.65 + 1.35, d * 0.5 + 0.05);
-    bGroup.add(doorFrame);
-    const doorGlow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 2.35, 0.28)), warmWindowMat);
-    doorGlow.position.set(0, 0.65 + 1.25, d * 0.5 + 0.07);
-    bGroup.add(doorGlow);
+    // Front double shop/lobby doorway (+Z in local space) — remplacée par une
+    // vraie ouverture pour les bâtiments accessibles
+    if (!interiorSpec) {
+      const doorFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 2.7, 0.25)), darkTrimMat);
+      doorFrame.position.set(0, 0.65 + 1.35, d * 0.5 + 0.05);
+      bGroup.add(doorFrame);
+      const doorGlow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 2.35, 0.28)), warmWindowMat);
+      doorGlow.position.set(0, 0.65 + 1.25, d * 0.5 + 0.07);
+      bGroup.add(doorGlow);
+    }
 
     // Striped awning or marquee over entrance (for shops/hotel/cinema)
     if (cfg.style !== 'bank' && cfg.style !== 'clocktower') {
@@ -919,11 +1149,11 @@ export function buildCityWorld(): CityWorldResult {
     new THREE.MeshStandardMaterial({ color: 0x181c30, roughness: 0.85, flatShading: true }),
   );
 
-  // Rolling low-poly hills beyond city edges
+  // Rolling low-poly hills beyond city edges (kept clear of the race circuit domain)
   const hillSpots = [
     { x: -115, z: 135, r: 28, h: 14 },
-    { x: -55, z: 155, r: 34, h: 16 },
-    { x: 25, z: 158, r: 36, h: 15 },
+    { x: -100, z: 172, r: 26, h: 13 },
+    { x: 88, z: 208, r: 30, h: 14 },
     { x: 105, z: 140, r: 30, h: 13 },
     { x: -112, z: 65, r: 26, h: 12 },
     { x: 112, z: 65, r: 26, h: 12 },
@@ -935,12 +1165,12 @@ export function buildCityWorld(): CityWorldResult {
     group.add(hill);
   }
 
-  // Distant low-poly skyline silhouettes along z = 136..145 and x = ±92
+  // Distant low-poly skyline silhouettes south of the race circuit (clear of track & fences)
   const skylineBoxes = [
-    { x: -75, z: 138, w: 14, d: 10, h: 14 },
-    { x: -34, z: 140, w: 16, d: 11, h: 16 },
-    { x: 34, z: 140, w: 16, d: 11, h: 15 },
-    { x: 75, z: 138, w: 14, d: 10, h: 13 },
+    { x: -75, z: 200, w: 14, d: 10, h: 14 },
+    { x: -34, z: 202, w: 16, d: 11, h: 16 },
+    { x: 34, z: 202, w: 16, d: 11, h: 15 },
+    { x: 75, z: 200, w: 14, d: 10, h: 13 },
     { x: -94, z: 64, w: 12, d: 16, h: 13 },
     { x: -94, z: 96, w: 12, d: 16, h: 15 },
     { x: 94, z: 64, w: 12, d: 16, h: 14 },
@@ -1061,13 +1291,189 @@ export function buildCityWorld(): CityWorldResult {
   const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 0.14, 3.0)), goldMat);
   deskTop.position.set(48.0, 1.15, 42.0);
   garageGroup.add(deskTop);
+  const deskMonitor = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.7, 0.5, 0.08)), darkTrimMat);
+  deskMonitor.position.set(48.0, 1.5, 41.4);
+  deskMonitor.rotation.y = 0.3;
+  garageGroup.add(deskMonitor);
+  const deskScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.6, 0.4)), garageRingMat);
+  deskScreen.position.set(48.0, 1.5, 41.36);
+  deskScreen.rotation.y = 0.3;
+  garageGroup.add(deskScreen);
 
-  // Tool cabinets along back wall
-  for (const tx of [50.2, 57.8]) {
-    const cabinet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 2.1, 0.7)), redCarpetMat);
-    cabinet.position.set(tx, 1.12, 38.9);
-    garageGroup.add(cabinet);
+  // --- Atelier réaménagé (low-poly réaliste) ---
+
+  // Rayures de sécurité jaunes au sol le long des murs
+  const hazardYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 }),
+  );
+  for (const [hx, hz, hw, hd] of [
+    [54, 38.9, 14.8, 0.3],
+    [54, 47.9, 14.8, 0.3],
+    [46.5, 43.4, 0.3, 9.0],
+    [61.5, 43.4, 0.3, 9.0],
+  ] as Array<[number, number, number, number]>) {
+    const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(hw, 0.03, hd)), hazardYellowMat);
+    stripe.position.set(hx, 0.125, hz);
+    garageGroup.add(stripe);
   }
+
+  // Mur d'outils (pegboard) au-dessus de l'établi arrière
+  const pegboard = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.4, 2.2, 0.12)), trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
+  ));
+  pegboard.position.set(49.4, 2.6, 38.55);
+  garageGroup.add(pegboard);
+  const toolSilhouettes: Array<[number, number, number, number, number]> = [
+    // x, y, w, h, couleur
+    [47.6, 3.1, 0.14, 0.8, 0xe2e8f0],
+    [48.1, 3.0, 0.5, 0.16, 0xe2e8f0],
+    [49.0, 3.2, 0.16, 0.9, 0xfacc15],
+    [49.9, 3.0, 0.6, 0.18, 0xe2e8f0],
+    [50.8, 3.1, 0.16, 0.85, 0xe2e8f0],
+    [51.5, 2.9, 0.44, 0.5, 0xf87171],
+  ];
+  for (const [tx2, ty2, tw2, th2, tc2] of toolSilhouettes) {
+    const tool = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(tw2, th2, 0.06)), trackMat(
+      new THREE.MeshStandardMaterial({ color: tc2, metalness: 0.6, roughness: 0.35 }),
+    ));
+    tool.position.set(tx2, ty2, 38.66);
+    garageGroup.add(tool);
+  }
+
+  // Établi avec étau + caisse à outils rouge (obstacles garage-workbench)
+  const bench = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 1.0, 1.5)), woodBenchMat);
+  bench.position.set(49.4, 0.55, 39.0);
+  garageGroup.add(bench);
+  const benchTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.0, 0.12, 1.6)), darkTrimMat);
+  benchTop.position.set(49.4, 1.1, 39.0);
+  garageGroup.add(benchTop);
+  const vise = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.4, 0.35, 0.3)), darkTrimMat);
+  vise.position.set(51.3, 1.35, 39.0);
+  garageGroup.add(vise);
+  const toolbox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.9, 0.85)), redCarpetMat);
+  toolbox.position.set(52.6, 0.5, 38.9);
+  garageGroup.add(toolbox);
+  for (let d2 = 0; d2 < 3; d2++) {
+    const drawer = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.16, 0.06)), goldMat);
+    drawer.position.set(52.6, 0.3 + d2 * 0.26, 39.35);
+    garageGroup.add(drawer);
+  }
+
+  // Pont élévateur avec berline bleue (obstacle garage-lift)
+  const liftBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.3, 5.2)), darkTrimMat);
+  liftBase.position.set(58.6, 0.2, 40.6);
+  garageGroup.add(liftBase);
+  for (const [px2, pz2] of [
+    [57.0, 38.9],
+    [60.2, 38.9],
+    [57.0, 42.3],
+    [60.2, 42.3],
+  ] as Array<[number, number]>) {
+    const post = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 2.4, 10)), curbMat);
+    post.position.set(px2, 1.4, pz2);
+    garageGroup.add(post);
+  }
+  const liftPlatform = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.6, 0.22, 5.0)), curbMat);
+  liftPlatform.position.set(58.6, 1.7, 40.6);
+  garageGroup.add(liftPlatform);
+  const liftedCar = buildStandaloneCarMesh('sedan', 0x3b82f6);
+  liftedCar.root.position.set(58.6, 1.86, 40.6);
+  liftedCar.root.scale.setScalar(0.95);
+  garageGroup.add(liftedCar.root);
+
+  // Étagères murales ouest avec pots de peinture & bidons d'huile (garage-shelf-w)
+  const shelfBoardGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.1, 3.8));
+  for (let s2 = 0; s2 < 3; s2++) {
+    const board = new THREE.Mesh(shelfBoardGeo, woodBenchMat);
+    board.position.set(46.6, 1.0 + s2 * 0.75, 44.9);
+    garageGroup.add(board);
+    for (let c2 = 0; c2 < 4; c2++) {
+      const canColor = [0xef4444, 0x3b82f6, 0xfacc15, 0x22c55e][(s2 + c2) % 4];
+      const can = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 10)), trackMat(
+        new THREE.MeshStandardMaterial({ color: canColor, roughness: 0.5, metalness: 0.15 }),
+      ));
+      can.position.set(46.6, 1.2 + s2 * 0.75, 43.6 + c2 * 0.85);
+      garageGroup.add(can);
+    }
+  }
+
+  // Pile de pneus & fûts d'huile
+  const garageTireGeo = trackGeo(new THREE.TorusGeometry(0.42, 0.17, 8, 16));
+  for (let t2 = 0; t2 < 4; t2++) {
+    const tire = new THREE.Mesh(garageTireGeo, trackMat(new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 })));
+    tire.rotation.x = Math.PI / 2;
+    tire.position.set(60.6, 0.2 + t2 * 0.32, 46.6);
+    garageGroup.add(tire);
+  }
+  for (const [dx2, dz2, dc2] of [
+    [46.9, 41.1, 0xdc2626],
+    [47.2, 41.75, 0x2563eb],
+  ] as Array<[number, number, number]>) {
+    const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.95, 12)), trackMat(
+      new THREE.MeshStandardMaterial({ color: dc2, roughness: 0.55, metalness: 0.2 }),
+    ));
+    drum.position.set(dx2, 0.48, dz2);
+    garageGroup.add(drum);
+    const drumRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.33, 0.03, 8, 14)), goldMat);
+    drumRing.rotation.x = Math.PI / 2;
+    drumRing.position.set(dx2, 0.68, dz2);
+    garageGroup.add(drumRing);
+  }
+
+  // Néons de plafond + conduits
+  const neonBarMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe2e8f0, emissiveIntensity: 1.3, roughness: 0.3 }),
+  );
+  for (const nx2 of [49.0, 54.0, 59.0]) {
+    const bar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.12, 0.34)), neonBarMat);
+    bar.position.set(nx2, 5.85, 43.4);
+    garageGroup.add(bar);
+  }
+  const conduit = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 15.0, 8)), darkTrimMat);
+  conduit.rotation.z = Math.PI / 2;
+  conduit.position.set(54, 5.55, 38.5);
+  garageGroup.add(conduit);
+
+  // Horloge murale & extincteur
+  const clock = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 0.08, 16)), trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.5 }),
+  ));
+  clock.rotation.x = Math.PI / 2;
+  clock.position.set(56.4, 3.4, 38.6);
+  garageGroup.add(clock);
+  const clockHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.26, 0.03)), darkTrimMat);
+  clockHand.position.set(56.4, 3.5, 38.66);
+  garageGroup.add(clockHand);
+  const extinguisher = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.14, 0.55, 10)), redCarpetMat);
+  extinguisher.position.set(61.5, 1.35, 46.2);
+  garageGroup.add(extinguisher);
+
+  // Cric hydraulique & cônes au sol
+  const jack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.55, 0.22, 0.35)), trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5, metalness: 0.3 }),
+  ));
+  jack.position.set(51.6, 0.16, 44.6);
+  garageGroup.add(jack);
+  for (const [cx2, cz2] of [
+    [56.4, 47.2],
+    [58.4, 46.8],
+  ] as Array<[number, number]>) {
+    const cone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.2, 0.5, 8)), trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.6, flatShading: true }),
+    ));
+    cone.position.set(cx2, 0.3, cz2);
+    garageGroup.add(cone);
+  }
+
+  // Enseigne « ATELIER » mur intérieur
+  const atelierTex = trackTex(createSignTexture('ATELIER CANDY MOTORS', 'ENTRETIEN & RÉPARATIONS', '#0c4a6e', '#fde047'));
+  const atelierMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: atelierTex, emissiveMap: atelierTex, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.35 }),
+  );
+  const atelierSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.6, 1.2)), atelierMat);
+  atelierSign.position.set(56.0, 3.4, 38.62);
+  atelierSign.rotation.y = Math.PI;
+  garageGroup.add(atelierSign);
 
   // Turntable pedestal & rotating showcase Supercar (x=54, z=41.8)
   const turntable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.45, 2.6, 0.24, 24)), curbMat);
@@ -1097,6 +1503,7 @@ export function buildCityWorld(): CityWorldResult {
     },
     dispose() {
       showcaseCar.dispose();
+      liftedCar.dispose();
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
       texs.forEach((t) => t.dispose());

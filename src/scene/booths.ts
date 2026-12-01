@@ -217,7 +217,7 @@ export function buildCasinoBooths(): BoothsBuildResult {
 
   for (const cfg of BOOTHS) {
     const root = new THREE.Group();
-    root.position.set(cfg.x, 0, cfg.z);
+    root.position.set(cfg.x, cfg.baseY ?? 0, cfg.z);
     root.rotation.y = cfg.rotationY;
 
     const shadow = new THREE.Mesh(shadowDiscGeo, shadowMat);
@@ -676,6 +676,163 @@ export function buildCasinoBooths(): BoothsBuildResult {
       root.add(crown);
       animatedPart = crown;
       beaconHeight = 3.65;
+    } else if (cfg.id === 'war') {
+      // Table de duel octogonale « Guerre Sucrée »
+      const ped = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.6, 0.9, 0.85, 16)), darkWoodMat);
+      ped.position.y = 0.425;
+      ped.castShadow = true;
+      root.add(ped);
+
+      const tableRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.35, 1.35, 0.22, 8)), crimsonLacquerMat);
+      tableRim.position.y = 0.98;
+      tableRim.castShadow = true;
+      root.add(tableRim);
+
+      const felt = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.14, 1.14, 0.24, 8)), trackMat(new THREE.MeshStandardMaterial({ color: 0x9d174d, roughness: 0.92 })));
+      felt.position.y = 1.0;
+      root.add(felt);
+
+      const cardFan = new THREE.Group();
+      cardFan.position.set(0, 1.6, 0);
+      const warCardGeo = trackGeo(new THREE.BoxGeometry(0.4, 0.56, 0.05));
+      const warC1 = new THREE.Mesh(warCardGeo, whiteCandyMat);
+      warC1.position.x = -0.16;
+      warC1.rotation.z = 0.3;
+      cardFan.add(warC1);
+      const warC2 = new THREE.Mesh(warCardGeo, trackMat(new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.3 })));
+      warC2.position.set(0.18, 0.05, 0.04);
+      warC2.rotation.z = -0.3;
+      cardFan.add(warC2);
+      const warGem = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.18, 0)), beaconMaterial);
+      warGem.position.y = 0.34;
+      cardFan.add(warGem);
+      root.add(cardFan);
+      animatedPart = cardFan;
+
+      const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.24, 0.1)), screenMaterial);
+      sign.position.set(0, 0.72, 1.1);
+      root.add(sign);
+      beaconHeight = 2.9;
+    } else if (cfg.id === 'arcade') {
+      // Borne d'arcade rétro « Éclair Réflexe »
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.35, 1.15)), darkWoodMat);
+      base.position.y = 0.175;
+      base.castShadow = true;
+      root.add(base);
+
+      const cabinet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 1.95, 0.95)), tealCabinetMat);
+      cabinet.position.y = 1.32;
+      cabinet.castShadow = true;
+      root.add(cabinet);
+
+      const marquee = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.14, 0.4, 0.3)), goldTrimMat);
+      marquee.position.set(0, 2.4, 0.1);
+      root.add(marquee);
+
+      screenMaterial.map = slotScreenTex;
+      const angledScreen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.95, 0.7)), screenMaterial);
+      angledScreen.position.set(0, 1.78, 0.42);
+      angledScreen.rotation.x = -0.28;
+      root.add(angledScreen);
+
+      const controlPanel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 0.14, 0.5)), goldTrimMat);
+      controlPanel.position.set(0, 1.28, 0.6);
+      root.add(controlPanel);
+      const joystick = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.3, 8)), crimsonLacquerMat);
+      joystick.position.set(-0.22, 1.48, 0.6);
+      root.add(joystick);
+      const btn = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 0.08, 12)), beaconMaterial);
+      btn.position.set(0.2, 1.37, 0.6);
+      root.add(btn);
+
+      const flasher = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.2, 0)), beaconMaterial);
+      flasher.position.set(0, 2.85, 0.1);
+      root.add(flasher);
+      animatedPart = flasher;
+      beaconHeight = 3.5;
+    } else if (cfg.id === 'poker') {
+      // Table de poker « Main Royale » avec tapis violet & jetons
+      const ped = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.62, 0.95, 0.85, 16)), darkWoodMat);
+      ped.position.y = 0.425;
+      ped.castShadow = true;
+      root.add(ped);
+
+      const felt = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.3, 1.3, 0.22, 20)), trackMat(new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.92 })));
+      felt.position.y = 1.0;
+      root.add(felt);
+
+      const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.3, 0.08, 10, 28)), goldTrimMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 1.1;
+      root.add(rim);
+
+      const chipColors = [0xfbbf24, 0xf472b6, 0x38bdf8, 0x34d399];
+      for (let c = 0; c < 4; c++) {
+        const stack = new THREE.Group();
+        const a = (c / 4) * Math.PI * 2 + 0.5;
+        stack.position.set(Math.cos(a) * 0.78, 1.14, Math.sin(a) * 0.78);
+        for (let chip = 0; chip < 5; chip++) {
+          const chipMesh = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 0.035, 12)), trackMat(new THREE.MeshStandardMaterial({ color: chipColors[c], roughness: 0.4 })));
+          chipMesh.position.y = chip * 0.04;
+          stack.add(chipMesh);
+        }
+        root.add(stack);
+        if (c === 0) animatedPart = stack;
+      }
+
+      const handFan = new THREE.Group();
+      handFan.position.set(0, 1.35, 0.3);
+      const pokerCardGeo = trackGeo(new THREE.BoxGeometry(0.3, 0.44, 0.04));
+      for (let p = 0; p < 3; p++) {
+        const card = new THREE.Mesh(pokerCardGeo, p === 1 ? amethystMat : whiteCandyMat);
+        card.position.set((p - 1) * 0.18, 0, 0);
+        card.rotation.z = (p - 1) * 0.3;
+        card.rotation.x = 0.2;
+        handFan.add(card);
+      }
+      root.add(handFan);
+
+      const sign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.2, 0.24, 0.1)), screenMaterial);
+      sign.position.set(0, 0.74, 1.15);
+      root.add(sign);
+      beaconHeight = 2.9;
+    } else if (cfg.id === 'racebet') {
+      // Totalisateur « Pari Sucré » : pupitre avec double écran de cotes
+      const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.3, 1.05, 1.15)), darkWoodMat);
+      desk.position.y = 0.525;
+      desk.castShadow = true;
+      root.add(desk);
+
+      const deskTop = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.5, 0.14, 1.3)), goldTrimMat);
+      deskTop.position.y = 1.14;
+      root.add(deskTop);
+
+      const toteFrame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 1.5, 0.14)), darkWoodMat);
+      toteFrame.position.set(0, 2.0, -0.1);
+      root.add(toteFrame);
+      screenMaterial.map = slotScreenTex;
+      const toteScreenL = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.85, 1.2)), screenMaterial);
+      toteScreenL.position.set(-0.5, 2.0, 0.02);
+      root.add(toteScreenL);
+      const toteScreenR = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.85, 1.2)), screenMaterial);
+      toteScreenR.position.set(0.5, 2.0, 0.02);
+      root.add(toteScreenR);
+
+      const oddsWheel = new THREE.Group();
+      oddsWheel.position.set(0, 1.5, 0.55);
+      const oddsDisc = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.4, 0.4, 0.1, 12)), trackMat(new THREE.MeshStandardMaterial({ color: 0xfb923c, roughness: 0.4 })));
+      oddsDisc.rotation.x = Math.PI / 2;
+      oddsWheel.add(oddsDisc);
+      const oddsPointer = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.1, 0.28, 6)), goldTrimMat);
+      oddsPointer.position.set(0, 0.55, 0);
+      oddsWheel.add(oddsPointer);
+      root.add(oddsWheel);
+      animatedPart = oddsWheel;
+
+      const ticketRail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.6, 0.1, 0.3)), goldTrimMat);
+      ticketRail.position.set(0, 1.28, 0.68);
+      root.add(ticketRail);
+      beaconHeight = 3.3;
     } else {
       // Shared Cabinet Base for hilow, scratch, cups, keno, coinflip
       const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.3, 1.3)), darkWoodMat);
@@ -795,6 +952,16 @@ export function updateBoothAnimations(
       b.animatedPart.position.y = 1.68 + Math.sin(elapsed * 2.8) * 0.09;
     } else if (b.config.id === 'slots') {
       b.animatedPart.rotation.x = Math.sin(elapsed * 1.8) * (isNear ? 0.25 : 0.08);
+    } else if (b.config.id === 'war') {
+      b.animatedPart.rotation.y = elapsed * (isNear ? 1.7 : 0.8);
+      b.animatedPart.position.y = 1.6 + Math.sin(elapsed * 2.2) * 0.06;
+    } else if (b.config.id === 'arcade') {
+      b.animatedPart.rotation.y = elapsed * 2.1;
+      b.animatedPart.scale.setScalar(isNear ? 1.3 : 1.0);
+    } else if (b.config.id === 'poker') {
+      b.animatedPart.position.y = 1.14 + Math.sin(elapsed * 3.0) * 0.05;
+    } else if (b.config.id === 'racebet') {
+      b.animatedPart.rotation.y = elapsed * (isNear ? 2.8 : 1.3);
     } else {
       b.animatedPart.rotation.y = elapsed * (isNear ? 1.9 : 0.95);
     }
