@@ -12,6 +12,8 @@ import { TouchJoysticks } from './components/TouchJoysticks';
 import { TrainModal } from './components/TrainModal';
 import { WardrobeModal } from './components/WardrobeModal';
 import { WorldMapModal } from './components/WorldMapModal';
+import { MobileHubModal } from './components/MobileHubModal';
+import { NavigableMobilePanel } from './components/MobilePanelNav';
 import {
   BoothConfig,
   GameScreenState,
@@ -62,6 +64,7 @@ import {
   MovementHudState,
   RaceHudState,
   SkiHudState,
+  SkiRaceHudState,
   TrainHudState,
 } from './scene/CasinoEngine';
 import { AircraftKind } from './game/vehiclePhysics';
@@ -73,7 +76,7 @@ import {
   validatePurchase,
 } from './game/shop';
 
-type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage' | 'shop' | 'train';
+type OverlayPanel = 'none' | 'info' | 'passport' | 'wardrobe' | 'map' | 'options' | 'garage' | 'shop' | 'train';
 
 function getInitialScreenState(): GameScreenState {
   return 'playing';
@@ -137,8 +140,12 @@ export default function App() {
     altitudeM: 0,
     activeTricks: [],
     nearChairlift: false,
+    nearRaceStart: false,
+    gatesPassed: 0,
+    totalGates: 12,
     lastResultText: null,
   });
+  const [skiRaceState, setSkiRaceState] = useState<SkiRaceHudState | null>(null);
   const [activeNpc, setActiveNpc] = useState<{ npc: NpcAgentState; lineIndex: number; tipGranted: number | null } | null>(
     null,
   );
@@ -281,6 +288,23 @@ export default function App() {
     [showToast],
   );
 
+  const handleSkiRaceFinished = useCallback(
+    (placement: number, reward: number) => {
+      soundEngine.playWin(placement === 1);
+      setCandies((prev) => prev + reward);
+      setLastDelta({ amount: reward, key: Date.now() });
+      setConfettiKey((k) => k + 1);
+      setProgression((prev) => ({
+        ...prev,
+        totalWon: prev.totalWon + reward,
+      }));
+      const placementLabel =
+        placement === 1 ? '1re place 🥇' : placement === 2 ? '2e place 🥈' : placement === 3 ? '3e place 🥉' : '4e place';
+      showToast(`Descente du Mont Bonbon : ${placementLabel} ! +${reward} bonbons`);
+    },
+    [showToast],
+  );
+
   const handleBuyShopItem = useCallback(
     (item: ShopItem) => {
       if (screenStateRef.current !== 'playing' || !shopPanelRef.current) return;
@@ -419,6 +443,8 @@ export default function App() {
           }));
           showToast(summary);
         },
+        onSkiRaceStateChange: setSkiRaceState,
+        onSkiRaceFinished: handleSkiRaceFinished,
         onPickupCollected: handlePickupCollected,
         onMovementHudUpdate: setMovementHud,
         onRoomChange: handleRoomChange,
@@ -446,7 +472,8 @@ export default function App() {
         boardAircraft: (kind: AircraftKind) => engineRef.current?.boardAircraft(kind),
         boardTrain: () => engineRef.current?.boardTrain(),
         travelStation: (stationId: string) => engineRef.current?.travelToTrainStation(stationId),
-        warpSkiSummit: () => engineRef.current?.warpToSkiSummit(),
+        warpSkiSummit: () => engineRef.current?.warpToSkiSummit(true),
+        startSkiRace: () => engineRef.current?.startSkiRace(true),
         placeCar: (x: number, z: number) => engineRef.current?.debugPlaceCar(x, z),
         warp: (x: number, z: number) => engineRef.current?.debugPlacePlayer(x, z),
         startRace: () => engineRef.current?.startRaceCountdown(),
@@ -461,7 +488,7 @@ export default function App() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished, showToast]);
+  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished, handleSkiRaceFinished, showToast]);
 
 
 
@@ -772,6 +799,7 @@ export default function App() {
             modalOpen={anyModalOpen}
             muted={muted}
             raceState={raceState}
+            skiRaceState={skiRaceState}
             circuitNear={circuitNear}
             nearShop={nearShop}
             onOpenShop={(shop) => {
@@ -783,6 +811,8 @@ export default function App() {
             onOpenPassport={() => setOverlayPanel('passport')}
             onOpenWardrobe={() => setOverlayPanel('wardrobe')}
             onOpenMap={() => setOverlayPanel('map')}
+            onOpenMobileInfo={() => setOverlayPanel('info')}
+            onOpenMobileOptions={() => setOverlayPanel('options')}
             onOpenGarage={handleOpenGarage}
             onToggleCar={() => engineRef.current?.toggleBoardOrExitCar()}
             onBoardAircraft={(kind) => engineRef.current?.boardAircraft(kind)}
@@ -798,6 +828,7 @@ export default function App() {
             }}
             onExitTrain={() => engineRef.current?.exitTrain(false)}
             onWarpSkiSummit={() => engineRef.current?.warpToSkiSummit()}
+            onStartSkiRace={() => engineRef.current?.startSkiRace()}
             onSkiTouchControls={(opts) => engineRef.current?.setSkiTouchControls(opts)}
             onBoostToggle={(held) => engineRef.current?.setBoostHeld(held)}
             onFlightVertical={(val) => engineRef.current?.setFlightVertical(val)}
@@ -825,10 +856,39 @@ export default function App() {
         />
       )}
 
+      {screenState === 'playing' && (overlayPanel === 'info' || overlayPanel === 'options') && (
+        <MobileHubModal
+          mode={overlayPanel}
+          candies={candies}
+          currentRoom={currentRoom}
+          openedChestsCount={openedChests.length}
+          totalChestsCount={HIDDEN_CHESTS.length}
+          progression={progression}
+          movementHud={movementHud}
+          claimableQuestsCount={claimableQuestsCount}
+          muted={muted}
+          onSwitchPanel={(panel: NavigableMobilePanel) => setOverlayPanel(panel)}
+          onClaimDailyGift={handleClaimDailyGift}
+          onRescueCandies={handleRescueCandies}
+          onToggleMute={handleToggleMute}
+          onPause={() => setScreenState('paused')}
+          onResetRun={handleResetRun}
+          onReturnTitle={() => {
+            setActiveBooth(null);
+            setActiveNpc(null);
+            setOverlayPanel('none');
+            setScreenState('title');
+          }}
+          onClose={() => setOverlayPanel('none')}
+        />
+      )}
+
       {screenState === 'playing' && overlayPanel === 'passport' && (
         <PassportModal
           progression={progression}
           openedChestsCount={openedChests.length}
+          claimableQuestsCount={claimableQuestsCount}
+          onSwitchPanel={(panel: NavigableMobilePanel) => setOverlayPanel(panel)}
           onClaimDailyGift={handleClaimDailyGift}
           onClaimQuest={handleClaimQuest}
           onClose={() => setOverlayPanel('none')}
@@ -840,6 +900,9 @@ export default function App() {
           balance={candies}
           unlockedOutfits={progression.unlockedOutfits}
           equippedOutfitId={progression.equippedOutfitId}
+          claimableQuestsCount={claimableQuestsCount}
+          dailyGiftReady={dailyReady}
+          onSwitchPanel={(panel: NavigableMobilePanel) => setOverlayPanel(panel)}
           onSelectOrBuy={handleSelectOrBuyOutfit}
           onClose={() => setOverlayPanel('none')}
         />
@@ -850,6 +913,9 @@ export default function App() {
           snapshot={minimapSnapshot}
           visitedRooms={progression.visitedRooms}
           currentRoom={currentRoom}
+          claimableQuestsCount={claimableQuestsCount}
+          dailyGiftReady={dailyReady}
+          onSwitchPanel={(panel: NavigableMobilePanel) => setOverlayPanel(panel)}
           onTeleport={handleTeleport}
           onClose={() => setOverlayPanel('none')}
         />

@@ -14,6 +14,7 @@ import {
   Pause,
   Plane,
   RotateCcw,
+  Settings,
   Shirt,
   Volume2,
   VolumeX,
@@ -24,7 +25,7 @@ import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { getStreakBonusPct, getVipRank } from '../game/progression';
 import { AircraftKind } from '../game/vehiclePhysics';
-import { CircuitNearState, DrivingHudState, FlyingHudState, MovementHudState, RaceHudState, SkiHudState, TrainHudState } from '../scene/CasinoEngine';
+import { CircuitNearState, DrivingHudState, FlyingHudState, MovementHudState, RaceHudState, SkiHudState, SkiRaceHudState, TrainHudState } from '../scene/CasinoEngine';
 import { ShopConfig } from '../game/shop';
 import { CandyCoinIcon } from './CandyIcons';
 import { Minimap } from './Minimap';
@@ -53,6 +54,7 @@ interface GameHudProps {
   modalOpen: boolean;
   muted: boolean;
   raceState: RaceHudState | null;
+  skiRaceState: SkiRaceHudState | null;
   circuitNear: CircuitNearState;
   nearShop: ShopConfig | null;
   onOpenShop: (shop: ShopConfig) => void;
@@ -61,6 +63,8 @@ interface GameHudProps {
   onOpenPassport: () => void;
   onOpenWardrobe: () => void;
   onOpenMap: () => void;
+  onOpenMobileInfo: () => void;
+  onOpenMobileOptions: () => void;
   onOpenGarage: () => void;
   onToggleCar: () => void;
   onBoardAircraft: (kind: AircraftKind) => void;
@@ -69,6 +73,7 @@ interface GameHudProps {
   onBoardTrain: () => void;
   onExitTrain: () => void;
   onWarpSkiSummit: () => void;
+  onStartSkiRace: () => void;
   onSkiTouchControls: (opts: { grab?: boolean; flip?: number; spin?: number; jump?: boolean }) => void;
   onBoostToggle: (held: boolean) => void;
   onFlightVertical: (val: number) => void;
@@ -106,6 +111,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   modalOpen,
   muted,
   raceState,
+  skiRaceState,
   circuitNear,
   nearShop,
   onOpenShop,
@@ -114,6 +120,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenPassport,
   onOpenWardrobe,
   onOpenMap,
+  onOpenMobileInfo,
+  onOpenMobileOptions,
   onOpenGarage,
   onToggleCar,
   onBoardAircraft,
@@ -122,6 +130,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onBoardTrain,
   onExitTrain,
   onWarpSkiSummit,
+  onStartSkiRace,
   onSkiTouchControls,
   onBoostToggle,
   onFlightVertical,
@@ -134,431 +143,493 @@ export const GameHud: React.FC<GameHudProps> = ({
   onStartRace,
   onBoardLoaner,
 }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
-  const [mobileMapOpen, setMobileMapOpen] = React.useState(false);
   const vip = getVipRank(totalWon).current;
   const streakBonus = getStreakBonusPct(winStreak);
   const dashReady = movementHud.dashCooldownRatio <= 0.02;
 
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2 sm:p-5">
-      {/* Top Row: Candy Balance + VIP/Location (Left) & Utility Icons + Minimap (Right) */}
-      <div className="flex items-start justify-between gap-2 sm:gap-3">
-        <div className="flex flex-col items-start gap-1.5 sm:gap-2 pointer-events-auto max-w-[50vw] sm:max-w-[60vw]">
-          <div
-            data-testid="candy-counter"
-            className="flex items-center gap-2 sm:gap-2.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl"
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-2.5 md:p-5">
+      {/* Top Row: Minimalist 4-Button Strip on Phone (< md) / Full HUD on Desktop (>= md) */}
+      <div className="flex flex-col items-stretch">
+        {/* Phone Top Strip (<= 4 compact buttons opening navigable panels) */}
+        <div
+          data-testid="mobile-top-bar"
+          className="flex md:hidden items-center justify-between gap-1.5 pointer-events-auto"
+        >
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="mobile-btn-info"
+            aria-label="Infos du joueur et bonbons"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenMobileInfo();
+            }}
+            className="relative h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-extrabold tabular-nums text-amber-300 cursor-pointer shrink-0"
             style={{
               background: 'rgba(26, 6, 12, 0.9)',
               border: '1.5px solid rgba(245, 196, 81, 0.6)',
-              boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+              boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
             }}
           >
-            <CandyCoinIcon className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
-            <div className="leading-tight min-w-0">
-              <div className="flex items-center gap-1 text-[9px] sm:text-[10px] uppercase tracking-[0.1em] sm:tracking-[0.14em] font-semibold truncate">
-                <span className="text-amber-200/75">Bonbons</span>
-                <span aria-hidden="true" className="text-amber-400/50 hidden sm:inline">·</span>
-                <span className="hidden sm:inline" style={{ color: vip.color }}>{vip.title}</span>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span
-                  data-testid="candy-balance-value"
-                  className="text-xl sm:text-2xl font-extrabold tabular-nums text-amber-300"
-                >
-                  {candies}
-                </span>
-                {winStreak >= 2 && (
-                  <span data-testid="win-streak-badge" className="text-[11px] font-bold tabular-nums text-emerald-300">
-                    Série ×{winStreak} (+{streakBonus}%)
-                  </span>
-                )}
-              </div>
-            </div>
-            {lastDelta && lastDelta.amount !== 0 && (
-              <span
-                key={lastDelta.key}
-                className={`ml-1 text-xs font-bold tabular-nums px-1.5 py-0.5 rounded ${
-                  lastDelta.amount > 0 ? 'bg-emerald-900/90 text-emerald-300' : 'bg-rose-950/90 text-rose-300'
-                }`}
-              >
-                {lastDelta.amount > 0 ? `+${lastDelta.amount}` : lastDelta.amount}
-              </span>
+            <CandyCoinIcon className="w-4 h-4 shrink-0" />
+            <span>{candies}</span>
+            {dailyGiftReady && (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
             )}
-          </div>
+          </button>
 
-          {/* Clean unboxed location & chest progress line */}
-          <div
-            className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold text-amber-200/90 tabular-nums"
-            style={{
-              background: 'rgba(26, 6, 12, 0.84)',
-              border: '1px solid rgba(245, 196, 81, 0.35)',
-            }}
-          >
-            <span data-testid="room-indicator" className="inline-flex items-center gap-1 leading-tight">
-              <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
-              <span className="truncate">{currentRoom}</span>
-            </span>
-            <span aria-hidden="true" className="text-amber-400/50 hidden sm:inline">·</span>
-            <span data-testid="chest-counter" className="inline-flex items-center gap-1 leading-tight">
-              <Gem className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
-              Coffres {openedChestsCount}/{totalChestsCount}
-            </span>
-          </div>
-
-          {/* Sprint Stamina Bar (uniquement à pied pour alléger le HUD en véhicule/ski) */}
-          {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !skiState.active && (
-            <div
-              className="w-44 px-2.5 py-1 rounded-lg flex items-center gap-2"
-              style={{
-                background: 'rgba(26, 6, 12, 0.82)',
-                border: '1px solid rgba(245, 196, 81, 0.25)',
-              }}
-            >
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/75 shrink-0">
-                Énergie
-              </span>
-              <div className="flex-1 h-1.5 rounded-full bg-[#120408] overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-100 ${
-                    movementHud.isSprinting ? 'bg-amber-300' : 'bg-emerald-400'
-                  }`}
-                  style={{ width: `${movementHud.stamina}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {dailyGiftReady && !modalOpen && (
-            <button
-              type="button"
-              data-testid="hud-daily-gift-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenPassport();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-400 text-[#052e16] hover:bg-emerald-300 cursor-pointer shadow-lg"
-            >
-              <Gift className="w-3.5 h-3.5" />
-              Cadeau du Palais prêt !
-            </button>
-          )}
-
-          {hudToast && (
-            <div
-              key={hudToast.key}
-              data-testid="chest-toast"
-              className="px-3 py-1.5 rounded-xl text-xs font-extrabold text-emerald-200 bg-emerald-950/95 border border-emerald-400/60 shadow-lg"
-            >
-              {hudToast.message}
-            </div>
-          )}
-
-          {candies <= 0 && !modalOpen && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onRescueCandies();
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-400 text-[#24060d] hover:bg-amber-300 cursor-pointer shadow-lg"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Bonus de secours (+{RESCUE_CANDIES})
-            </button>
-          )}
-        </div>
-
-        {/* Top-Right Compact Utility Controls + Clickable Live Minimap */}
-        <div className="flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
-          {/* Desktop utility buttons */}
-          <div className="hidden sm:flex items-center gap-1.5 pointer-events-auto">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               tabIndex={-1}
-              data-testid="btn-open-passport"
-              aria-label="Passeport VIP, Défis et Cadeau (J)"
-              title="Passeport VIP & Défis [J]"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenPassport();
-              }}
-              className="relative w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
-              style={{
-                background: 'rgba(26, 6, 12, 0.88)',
-                border:
-                  claimableQuestsCount > 0 || dailyGiftReady
-                    ? '1.5px solid #34d399'
-                    : '1.5px solid rgba(245, 196, 81, 0.45)',
-              }}
-            >
-              <Award className="w-4 h-4" />
-              {claimableQuestsCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
-                  {claimableQuestsCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="btn-open-wardrobe"
-              aria-label="Vestiaire du Baron (V)"
-              title="Vestiaire du Baron [V]"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenWardrobe();
-              }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
-              style={{
-                background: 'rgba(26, 6, 12, 0.88)',
-                border: '1.5px solid rgba(245, 196, 81, 0.45)',
-              }}
-            >
-              <Shirt className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="btn-open-map"
-              aria-label="Grand Plan et Téléportation (Tab)"
-              title="Grand Plan & Téléporteur [Tab]"
+              data-testid="mobile-btn-map"
+              aria-label="Carte et téléportation"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenMap();
               }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="h-9 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-extrabold text-amber-200 cursor-pointer"
               style={{
-                background: 'rgba(26, 6, 12, 0.88)',
+                background: 'rgba(26, 6, 12, 0.9)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
               }}
             >
-              <Compass className="w-4 h-4" />
+              <Compass className="w-3.5 h-3.5 text-amber-300" />
+              <span>Carte</span>
             </button>
 
             <button
               type="button"
               tabIndex={-1}
-              aria-label={muted ? 'Activer le son (M)' : 'Couper le son (M)'}
-              title={muted ? 'Activer le son [M]' : 'Couper le son [M]'}
+              data-testid="mobile-btn-passport"
+              aria-label="Passeport et Défis"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onToggleMute();
+                onOpenPassport();
               }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="relative h-9 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-extrabold text-amber-200 cursor-pointer"
               style={{
-                background: 'rgba(26, 6, 12, 0.88)',
-                border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                background: 'rgba(26, 6, 12, 0.9)',
+                border:
+                  claimableQuestsCount > 0 || dailyGiftReady
+                    ? '1.5px solid #34d399'
+                    : '1.5px solid rgba(245, 196, 81, 0.45)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
               }}
             >
-              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Pause (P)"
-              title="Pause [P]"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onPause();
-              }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
-              style={{
-                background: 'rgba(26, 6, 12, 0.88)',
-                border: '1.5px solid rgba(245, 196, 81, 0.45)',
-              }}
-            >
-              <Pause className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Mobile compact menu button & minimap toggle */}
-          <div className="flex sm:hidden items-center gap-1.5 pointer-events-auto">
-            <button
-              type="button"
-              onClick={() => setMobileMapOpen(!mobileMapOpen)}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-amber-200 font-bold bg-[#1a060c]/90 border border-amber-400/50 shadow"
-            >
-              <Compass className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="px-3 h-9 rounded-xl flex items-center gap-1.5 text-xs font-extrabold text-amber-200 bg-[#1a060c]/95 border border-amber-400/60 shadow"
-            >
-              <span>☰ Menu</span>
+              <Award className="w-3.5 h-3.5 text-amber-300" />
+              <span>Défis</span>
               {claimableQuestsCount > 0 && (
-                <span className="w-4 h-4 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center">
+                <span className="min-w-[15px] h-[15px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                   {claimableQuestsCount}
                 </span>
               )}
             </button>
-          </div>
 
-          {/* Minimap (Desktop always, Mobile when toggled) */}
-          {!modalOpen && (
-            <div className={`mt-1 transition-all ${mobileMapOpen ? 'block' : 'hidden sm:block'}`}>
-              <div className="scale-[0.72] origin-top-right sm:scale-100">
-                <Minimap
-                  snapshot={minimapSnapshot}
-                  onOpenMap={() => {
-                    setMobileMapOpen(false);
-                    onOpenMap();
-                  }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile Menu Bottom Sheet Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 pointer-events-auto flex items-end sm:hidden bg-black/75 animate-fade-in">
-          <div
-            className="w-full p-4 rounded-t-3xl bg-[#1a060c] border-t-2 border-amber-400/60 space-y-3 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-2 border-b border-amber-400/20">
-              <span className="text-sm font-extrabold text-amber-200 uppercase tracking-wider">
-                Menu du Palais
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-7 h-7 rounded-full bg-amber-400/20 text-amber-200 font-bold text-xs flex items-center justify-center"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenPassport();
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
-              >
-                <Award className="w-4 h-4 text-amber-400" />
-                Passeport & Défis
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenWardrobe();
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
-              >
-                <Shirt className="w-4 h-4 text-amber-400" />
-                Vestiaire
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onOpenMap();
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
-              >
-                <Compass className="w-4 h-4 text-amber-400" />
-                Grand Plan
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  onToggleMute();
-                }}
-                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
-              >
-                {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
-                {muted ? 'Activer son' : 'Couper son'}
-              </button>
-            </div>
             <button
               type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onPause();
+              tabIndex={-1}
+              data-testid="mobile-btn-options"
+              aria-label="Options et menu"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenMobileOptions();
               }}
-              className="w-full py-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-2"
+              className="h-9 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-extrabold text-amber-200 cursor-pointer"
+              style={{
+                background: 'rgba(26, 6, 12, 0.9)',
+                border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
+              }}
             >
-              <Pause className="w-4 h-4 text-rose-400" />
-              Mettre en Pause
+              <Settings className="w-3.5 h-3.5 text-amber-300" />
+              <span>Menu</span>
             </button>
           </div>
         </div>
-      )}
 
-      {/* Race HUD : décompte, course en direct & résultat */}
-      {raceState && raceState.status !== 'idle' && !modalOpen && (
-        <div className="pointer-events-none flex justify-center mt-1">
+        {hudToast && (
           <div
-            data-testid="race-hud"
-            className="px-4 py-2.5 rounded-2xl text-center min-w-[240px]"
-            style={{
-              background: 'rgba(26, 10, 6, 0.95)',
-              border: '2px solid rgba(251, 146, 60, 0.8)',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
-            }}
+            key={`m-${hudToast.key}`}
+            className="md:hidden self-center mt-1.5 px-3 py-1 rounded-xl text-[11px] font-extrabold text-emerald-200 bg-emerald-950/95 border border-emerald-400/60 shadow-lg max-w-[92vw] text-center"
           >
-            {raceState.status === 'countdown' && (
-              <>
-                <div className="text-[10px] uppercase tracking-[0.18em] text-orange-200/80 font-bold">
-                  Circuit Vitesse Bonbon
+            {hudToast.message}
+          </div>
+        )}
+
+        {/* Desktop Full HUD (hidden on phone) */}
+        <div className="hidden md:flex items-start justify-between gap-3">
+          <div className="flex flex-col items-start gap-2 pointer-events-auto max-w-[60vw]">
+            <div
+              data-testid="candy-counter"
+              className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl"
+              style={{
+                background: 'rgba(26, 6, 12, 0.9)',
+                border: '1.5px solid rgba(245, 196, 81, 0.6)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+              }}
+            >
+              <CandyCoinIcon className="w-7 h-7 shrink-0" />
+              <div className="leading-tight min-w-0">
+                <div className="flex items-center gap-1 text-[10px] uppercase tracking-[0.14em] font-semibold truncate">
+                  <span className="text-amber-200/75">Bonbons</span>
+                  <span aria-hidden="true" className="text-amber-400/50">·</span>
+                  <span style={{ color: vip.color }}>{vip.title}</span>
                 </div>
-                <div data-testid="race-countdown" className="text-3xl font-extrabold text-amber-300 tabular-nums leading-tight">
-                  {raceState.countdown > 0 ? raceState.countdown : 'GO !'}
+                <div className="flex items-baseline gap-2">
+                  <span
+                    data-testid="candy-balance-value"
+                    className="text-2xl font-extrabold tabular-nums text-amber-300"
+                  >
+                    {candies}
+                  </span>
+                  {winStreak >= 2 && (
+                    <span data-testid="win-streak-badge" className="text-[11px] font-bold tabular-nums text-emerald-300">
+                      Série ×{winStreak} (+{streakBonus}%)
+                    </span>
+                  )}
                 </div>
-              </>
-            )}
-            {raceState.status === 'racing' && (
-              <div className="flex items-center justify-center gap-3 sm:gap-5 text-[11px] sm:text-xs font-bold text-orange-100 flex-wrap">
-                <span className="inline-flex items-center gap-1">
-                  <Flag className="w-3.5 h-3.5 text-orange-300" />
-                  Tour <span className="text-amber-300 tabular-nums">{raceState.lap}/{raceState.totalLaps}</span>
+              </div>
+              {lastDelta && lastDelta.amount !== 0 && (
+                <span
+                  key={lastDelta.key}
+                  className={`ml-1 text-xs font-bold tabular-nums px-1.5 py-0.5 rounded ${
+                    lastDelta.amount > 0 ? 'bg-emerald-900/90 text-emerald-300' : 'bg-rose-950/90 text-rose-300'
+                  }`}
+                >
+                  {lastDelta.amount > 0 ? `+${lastDelta.amount}` : lastDelta.amount}
                 </span>
-                <span>
-                  Porte <span className="text-amber-300 tabular-nums">{raceState.nextGate}/{raceState.totalGates}</span>
+              )}
+            </div>
+
+            <div
+              className="flex items-center gap-2 px-3 py-1 rounded-lg text-[11px] font-bold text-amber-200/90 tabular-nums"
+              style={{
+                background: 'rgba(26, 6, 12, 0.84)',
+                border: '1px solid rgba(245, 196, 81, 0.35)',
+              }}
+            >
+              <span data-testid="room-indicator" className="inline-flex items-center gap-1 leading-tight">
+                <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">{currentRoom}</span>
+              </span>
+              <span aria-hidden="true" className="text-amber-400/50">·</span>
+              <span data-testid="chest-counter" className="inline-flex items-center gap-1 leading-tight">
+                <Gem className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                Coffres {openedChestsCount}/{totalChestsCount}
+              </span>
+            </div>
+
+            {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !skiState.active && (
+              <div
+                className="w-44 px-2.5 py-1 rounded-lg flex items-center gap-2"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.82)',
+                  border: '1px solid rgba(245, 196, 81, 0.25)',
+                }}
+              >
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/75 shrink-0">
+                  Énergie
                 </span>
-                <span>
-                  Position <span className="text-amber-300 tabular-nums">{raceState.position}/{raceState.racerCount}</span>
-                </span>
-                <span className="tabular-nums text-sky-200">{raceState.timeSec.toFixed(1)}s</span>
+                <div className="flex-1 h-1.5 rounded-full bg-[#120408] overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-100 ${
+                      movementHud.isSprinting ? 'bg-amber-300' : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${movementHud.stamina}%` }}
+                  />
+                </div>
               </div>
             )}
-            {raceState.status === 'finished' && raceState.placement !== null && (
-              <>
-                <div className="text-lg font-extrabold text-amber-300 leading-tight">
-                  {raceState.placement === 1 ? '🥇 1re place !' : raceState.placement === 2 ? '🥈 2e place' : raceState.placement === 3 ? '🥉 3e place' : '4e place'}
-                </div>
-                <div className="text-xs font-bold text-emerald-300">
-                  Récompense : +{raceState.reward} bonbons
-                </div>
-                {raceState.standings.length > 0 && (
-                  <div data-testid="race-standings" className="mt-1.5 space-y-0.5">
-                    {raceState.standings.map((s) => (
-                      <div
-                        key={s.place}
-                        className={`flex items-center justify-between gap-4 text-[11px] font-bold px-2 py-0.5 rounded ${
-                          s.isPlayer ? 'bg-amber-400/25 text-amber-200' : 'text-orange-100/80'
-                        }`}
-                      >
-                        <span className="truncate">{s.place}. {s.name}</span>
-                      </div>
-                    ))}
-                  </div>
+
+            {dailyGiftReady && !modalOpen && (
+              <button
+                type="button"
+                data-testid="hud-daily-gift-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenPassport();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold bg-emerald-400 text-[#052e16] hover:bg-emerald-300 cursor-pointer shadow-lg"
+              >
+                <Gift className="w-3.5 h-3.5" />
+                Cadeau du Palais prêt !
+              </button>
+            )}
+
+            {hudToast && (
+              <div
+                key={hudToast.key}
+                data-testid="chest-toast"
+                className="px-3 py-1.5 rounded-xl text-xs font-extrabold text-emerald-200 bg-emerald-950/95 border border-emerald-400/60 shadow-lg"
+              >
+                {hudToast.message}
+              </div>
+            )}
+
+            {candies <= 0 && !modalOpen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onRescueCandies();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-400 text-[#24060d] hover:bg-amber-300 cursor-pointer shadow-lg"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Bonus de secours (+{RESCUE_CANDIES})
+              </button>
+            )}
+          </div>
+
+          {/* Top-Right Compact Utility Controls + Clickable Live Minimap */}
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 pointer-events-auto">
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-open-passport"
+                aria-label="Passeport VIP, Défis et Cadeau (J)"
+                title="Passeport VIP & Défis [J]"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenPassport();
+                }}
+                className="relative w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.88)',
+                  border:
+                    claimableQuestsCount > 0 || dailyGiftReady
+                      ? '1.5px solid #34d399'
+                      : '1.5px solid rgba(245, 196, 81, 0.45)',
+                }}
+              >
+                <Award className="w-4 h-4" />
+                {claimableQuestsCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                    {claimableQuestsCount}
+                  </span>
                 )}
-              </>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-open-wardrobe"
+                aria-label="Vestiaire du Baron (V)"
+                title="Vestiaire du Baron [V]"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenWardrobe();
+                }}
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.88)',
+                  border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                }}
+              >
+                <Shirt className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-open-map"
+                aria-label="Grand Plan et Téléportation (Tab)"
+                title="Grand Plan & Téléporteur [Tab]"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenMap();
+                }}
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.88)',
+                  border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                }}
+              >
+                <Compass className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={muted ? 'Activer le son (M)' : 'Couper le son (M)'}
+                title={muted ? 'Activer le son [M]' : 'Couper le son [M]'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMute();
+                }}
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.88)',
+                  border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                }}
+              >
+                {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label="Pause (P)"
+                title="Pause [P]"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onPause();
+                }}
+                className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+                style={{
+                  background: 'rgba(26, 6, 12, 0.88)',
+                  border: '1.5px solid rgba(245, 196, 81, 0.45)',
+                }}
+              >
+                <Pause className="w-4 h-4" />
+              </button>
+            </div>
+
+            {!modalOpen && (
+              <div className="mt-1">
+                <Minimap
+                  snapshot={minimapSnapshot}
+                  onOpenMap={onOpenMap}
+                />
+              </div>
             )}
           </div>
         </div>
-      )}
+
+        {/* Race HUD : décompte, course en direct & résultat (ancré en haut au centre) */}
+        {raceState && raceState.status !== 'idle' && !modalOpen && (
+          <div className="pointer-events-none flex justify-center mt-2 md:fixed md:top-5 md:left-1/2 md:-translate-x-1/2 md:mt-0 md:z-20">
+            <div
+              data-testid="race-hud"
+              className="px-4 py-2 rounded-2xl text-center min-w-[240px]"
+              style={{
+                background: 'rgba(26, 10, 6, 0.95)',
+                border: '2px solid rgba(251, 146, 60, 0.8)',
+                boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              {raceState.status === 'countdown' && (
+                <>
+                  <div className="text-[10px] uppercase tracking-[0.18em] text-orange-200/80 font-bold">
+                    Circuit Vitesse Bonbon
+                  </div>
+                  <div data-testid="race-countdown" className="text-3xl font-extrabold text-amber-300 tabular-nums leading-tight">
+                    {raceState.countdown > 0 ? raceState.countdown : 'GO !'}
+                  </div>
+                </>
+              )}
+              {raceState.status === 'racing' && (
+                <div className="flex items-center justify-center gap-3 sm:gap-5 text-[11px] sm:text-xs font-bold text-orange-100 flex-wrap">
+                  <span className="inline-flex items-center gap-1">
+                    <Flag className="w-3.5 h-3.5 text-orange-300" />
+                    Tour <span className="text-amber-300 tabular-nums">{raceState.lap}/{raceState.totalLaps}</span>
+                  </span>
+                  <span>
+                    Porte <span className="text-amber-300 tabular-nums">{raceState.nextGate}/{raceState.totalGates}</span>
+                  </span>
+                  <span>
+                    Position <span className="text-amber-300 tabular-nums">{raceState.position}/{raceState.racerCount}</span>
+                  </span>
+                  <span className="tabular-nums text-sky-200">{raceState.timeSec.toFixed(1)}s</span>
+                </div>
+              )}
+              {raceState.status === 'finished' && raceState.placement !== null && (
+                <>
+                  <div className="text-lg font-extrabold text-amber-300 leading-tight">
+                    {raceState.placement === 1 ? '🥇 1re place !' : raceState.placement === 2 ? '🥈 2e place' : raceState.placement === 3 ? '🥉 3e place' : '4e place'}
+                  </div>
+                  <div className="text-xs font-bold text-emerald-300">
+                    Récompense : +{raceState.reward} bonbons
+                  </div>
+                  {raceState.standings.length > 0 && (
+                    <div data-testid="race-standings" className="mt-1.5 space-y-0.5">
+                      {raceState.standings.map((s) => (
+                        <div
+                          key={s.place}
+                          className={`flex items-center justify-between gap-4 text-[11px] font-bold px-2 py-0.5 rounded ${
+                            s.isPlayer ? 'bg-amber-400/25 text-amber-200' : 'text-orange-100/80'
+                          }`}
+                        >
+                          <span className="truncate">{s.place}. {s.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Ski Downhill Race HUD (ancré en haut au centre, vue 3D dégagée) */}
+        {skiRaceState && skiRaceState.status !== 'idle' && !modalOpen && (
+          <div className="pointer-events-none flex justify-center mt-2 md:fixed md:top-5 md:left-1/2 md:-translate-x-1/2 md:mt-0 md:z-20">
+            <div
+              data-testid="ski-race-hud"
+              className="px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl text-center min-w-[220px]"
+              style={{
+                background: 'rgba(10, 26, 44, 0.95)',
+                border: '2px solid rgba(56, 189, 248, 0.85)',
+                boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              {skiRaceState.status === 'countdown' && (
+                <>
+                  <div className="text-[10px] uppercase tracking-[0.16em] text-cyan-200/85 font-bold">
+                    Descente · Mont Bonbon
+                  </div>
+                  <div data-testid="ski-race-countdown" className="text-2xl sm:text-3xl font-extrabold text-amber-300 tabular-nums leading-tight">
+                    {skiRaceState.countdown > 0 ? skiRaceState.countdown : 'GO !'}
+                  </div>
+                </>
+              )}
+              {skiRaceState.status === 'racing' && (
+                <div className="flex items-center justify-center gap-2.5 sm:gap-4 text-[11px] sm:text-xs font-bold text-cyan-100 flex-wrap">
+                  <span className="inline-flex items-center gap-1">
+                    <Flag className="w-3.5 h-3.5 text-amber-300" />
+                    Balise <span className="text-amber-300 tabular-nums">{skiRaceState.checkpoint}/{skiRaceState.totalCheckpoints}</span>
+                  </span>
+                  <span>
+                    Slalom <span className="text-emerald-300 tabular-nums">{skiRaceState.gatesPassed}/{skiRaceState.totalGates}</span>
+                  </span>
+                  <span>
+                    Pos <span className="text-amber-300 tabular-nums">{skiRaceState.position}/{skiRaceState.racerCount}</span>
+                  </span>
+                  <span className="tabular-nums text-sky-200">{skiRaceState.timeSec.toFixed(1)}s</span>
+                </div>
+              )}
+              {skiRaceState.status === 'finished' && skiRaceState.placement !== null && (
+                <>
+                  <div className="text-base sm:text-lg font-extrabold text-amber-300 leading-tight">
+                    {skiRaceState.placement === 1 ? '🥇 1re place !' : skiRaceState.placement === 2 ? '🥈 2e place' : skiRaceState.placement === 3 ? '🥉 3e place' : '4e place'}
+                  </div>
+                  <div className="text-xs font-bold text-emerald-300">
+                    Récompense : +{skiRaceState.reward} bonbons
+                  </div>
+                  {skiRaceState.standings.length > 0 && (
+                    <div data-testid="ski-race-standings" className="mt-1.5 space-y-0.5">
+                      {skiRaceState.standings.map((s) => (
+                        <div
+                          key={s.place}
+                          className={`flex items-center justify-between gap-4 text-[11px] font-bold px-2 py-0.5 rounded ${
+                            s.isPlayer ? 'bg-amber-400/25 text-amber-200' : 'text-cyan-100/80'
+                          }`}
+                        >
+                          <span className="truncate">{s.place}. {s.name}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Bottom Row: Contextual Interaction Prompt / Driving & Flight Bar (Center) + Mobility Controls (Right) */}
       <div className="relative flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 pb-1 sm:pb-4 min-h-[56px]">
@@ -1118,7 +1189,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             )}
             <div
-              className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl"
+              className="flex items-center gap-2 sm:gap-3 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl justify-center"
               style={{
                 background: 'rgba(10, 26, 44, 0.94)',
                 border: skiState.airborne ? '2px solid #38bdf8' : '2px solid rgba(103, 232, 249, 0.6)',
@@ -1126,17 +1197,32 @@ export const GameHud: React.FC<GameHudProps> = ({
               }}
             >
               <div className="leading-tight">
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-cyan-300">
-                  Mont Bonbon · Ski {skiState.airborne ? '· En vol !' : ''}
+                <span className="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                  Mont Bonbon {skiState.airborne ? '· En vol !' : '· 3 Pistes'}
                 </span>
-                <div className="flex items-baseline gap-2 text-xs sm:text-sm font-extrabold tabular-nums">
+                <div className="flex items-baseline gap-1.5 sm:gap-2 text-[11px] sm:text-sm font-extrabold tabular-nums">
                   <span data-testid="ski-speed" className="text-amber-300">{skiState.speedKmh} km/h</span>
-                  <span className="text-cyan-200">Alt {skiState.altitudeM}m</span>
+                  <span className="text-cyan-200">{skiState.altitudeM}m</span>
+                  <span data-testid="ski-slalom-count" className="text-emerald-300">
+                    {skiState.gatesPassed}/{skiState.totalGates}
+                  </span>
                 </div>
               </div>
-              <span className="hidden md:inline text-[10px] text-sky-200/85 font-semibold max-w-[200px]">
-                Air : W/S Flip · A/D 360° · Espace Grab
-              </span>
+              {(!skiRaceState || skiRaceState.status === 'idle') && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-ski-race-start"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onStartSkiRace();
+                  }}
+                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-400 text-[#24060d] hover:bg-amber-300 cursor-pointer shrink-0"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>Course</span>
+                </button>
+              )}
               <button
                 type="button"
                 tabIndex={-1}
@@ -1145,9 +1231,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onWarpSkiSummit();
                 }}
-                className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-cyan-300 text-slate-950 hover:bg-cyan-200 cursor-pointer shrink-0"
+                className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-extrabold bg-cyan-300 text-slate-950 hover:bg-cyan-200 cursor-pointer shrink-0"
               >
-                Sommet [R]
+                Sommet
               </button>
             </div>
           </div>
@@ -1272,7 +1358,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   onPointerUp={() => onSprintToggle(false)}
                   onPointerLeave={() => onSprintToggle(false)}
                   onPointerCancel={() => onSprintToggle(false)}
-                  className={`px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer select-none ${
+                  className={`hidden md:inline-flex px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer select-none ${
                     movementHud.isSprinting
                       ? 'bg-amber-400 text-[#24060d] border-amber-200'
                       : 'bg-[#1a060c]/88 text-amber-200 border-amber-400/40 hover:border-amber-300'
@@ -1291,7 +1377,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onDash();
                   }}
-                  className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
+                  className={`hidden md:inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
                     dashReady
                       ? 'bg-amber-400 text-[#24060d] border-amber-200 hover:bg-amber-300 cursor-pointer'
                       : 'bg-[#1a060c]/85 text-amber-200/45 border-amber-400/20 cursor-not-allowed'

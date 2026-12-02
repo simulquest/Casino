@@ -43,6 +43,7 @@ import {
   SKI_SLOPE_BOUNDS,
   SKI_STATIC_OBSTACLES,
   SKI_WALKABLE_ZONES,
+  classifySkiRunAt,
   isInSkiRegion,
   isOnSkiRun,
 } from './skiPhysics';
@@ -282,12 +283,12 @@ export function isNearGarage(pos: Vec2XZ): boolean {
  * for current XZ coordinates.
  */
 export function getRoomLabelAt(pos: Vec2XZ): string {
-  // Zone Alpin & Piste du Mont Bonbon
+  // Zone Alpine & Grand Domaine du Mont Bonbon
   if (isInSkiRegion(pos.x, pos.z)) {
     if (isOnSkiRun(pos.x, pos.z)) {
       if (pos.z <= SKI_SLOPE_BOUNDS.summitEndZ + 2) return 'Sommet Mont Bonbon · Départ Ski';
-      if (pos.z >= SKI_SLOPE_BOUNDS.baseStartZ - 2) return 'Base Mont Bonbon · Télésiège';
-      return 'Piste de Ski · Mont Bonbon';
+      if (pos.z >= SKI_SLOPE_BOUNDS.baseStartZ - 2) return 'Base Mont Bonbon · Arrivée & Télésiège';
+      return classifySkiRunAt(pos.x, pos.z).name;
     }
     if (pos.x <= SKI_CONNECTOR_ZONE.maxX) return 'Sentier du Mont Bonbon';
   }

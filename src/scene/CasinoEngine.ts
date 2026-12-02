@@ -68,16 +68,25 @@ import {
   stepCarPhysics,
 } from '../game/vehiclePhysics';
 import {
+  AiSkierState,
   SKI_BASE_SPAWN,
   SKI_LIFT_BOTTOM,
   SKI_LIFT_TOP,
+  SKI_OLYMPIC_GATE_IDS,
+  SKI_RACE_CHECKPOINTS,
+  SKI_RACE_FINISH_Z,
+  SKI_RACE_REWARDS,
   SKI_SUMMIT_SPAWN,
   SkiState,
+  computeSkiRaceProgress,
+  createAiSkierStates,
   createSkiState,
   getSkiGroundY,
   isInSkiRegion,
+  isNearSkiRaceStart,
   isOnIceRink,
   isOnSkiRun,
+  stepAiSkierState,
   stepIceSkatingVelocity,
   stepSkiPhysics,
 } from '../game/skiPhysics';
@@ -88,6 +97,7 @@ import {
   findNearestTrainStation,
   getTrainDeckPose,
   isPlayerNearMovingTrain,
+  sampleTrainEnvelope,
   stepTrain,
 } from '../game/trainSystem';
 import { AmbientParticleSystem } from './ambientParticles';
@@ -177,7 +187,25 @@ export interface SkiHudState {
   altitudeM: number;
   activeTricks: string[];
   nearChairlift: boolean;
+  nearRaceStart: boolean;
+  gatesPassed: number;
+  totalGates: number;
   lastResultText: string | null;
+}
+
+export interface SkiRaceHudState {
+  status: 'idle' | 'countdown' | 'racing' | 'finished';
+  countdown: number;
+  checkpoint: number;
+  totalCheckpoints: number;
+  gatesPassed: number;
+  totalGates: number;
+  position: number;
+  racerCount: number;
+  timeSec: number;
+  placement: number | null;
+  reward: number;
+  standings: Array<{ name: string; isPlayer: boolean; place: number }>;
 }
 
 export interface EngineCallbacks {
@@ -196,6 +224,8 @@ export interface EngineCallbacks {
   onOpenTrainModalRequest?: (stationId: string | null) => void;
   onSkiStateChange?: (state: SkiHudState) => void;
   onSkiBonus?: (bonbons: number, summary: string) => void;
+  onSkiRaceStateChange?: (state: SkiRaceHudState) => void;
+  onSkiRaceFinished?: (placement: number, reward: number) => void;
   onPickupCollected?: (pickup: WorldPickupConfig) => void;
   onMovementHudUpdate?: (state: MovementHudState) => void;
   onRoomChange?: (roomLabel: string) => void;
@@ -351,6 +381,16 @@ export class CasinoEngine {
   private skiLastResultText: string | null = null;
   private skiLastResultTimer = 0;
   private lastSkiSig = '';
+  private skiRaceStatus: 'idle' | 'countdown' | 'racing' | 'finished' = 'idle';
+  private skiRaceCountdown = 0;
+  private skiRaceTime = 0;
+  private skiRaceCpIdx = 0;
+  private skiRacePosition = 4;
+  private skiRacePlacement: number | null = null;
+  private skiRaceFinishTimer = 0;
+  private skiRaceHudEmitTimer = 0;
+  private skiRaceStandings: Array<{ name: string; isPlayer: boolean; place: number }> = [];
+  private skiAiRacers: AiSkierState[] = createAiSkierStates('ambient');
   private buffs = {
     sprintDrainUntil: -1,
     sprintDrainMult: 1,
@@ -1263,6 +1303,9 @@ export class CasinoEngine {
       this.skiState.vz = 0;
       this.skiState.trickLabels = [];
     }
+    if (this.skiRaceStatus === 'countdown' || this.skiRaceStatus === 'racing') {
+      this.resetSkiRace();
+    }
     this.skiTouchGrab = false;
     this.skiTouchFlip = 0;
     this.skiTouchSpin = 0;
@@ -1272,26 +1315,193 @@ export class CasinoEngine {
     this.syncSkiHud(true);
   }
 
-  public warpToSkiSummit(): void {
-    if (this.screenState !== 'playing' || this.movementBlocked) return;
+  public warpToSkiSummit(ignoreMovementBlock = false): void {
+    if (this.screenState !== 'playing' || (this.movementBlocked && !ignoreMovementBlock)) return;
     if (this.activeAircraft) this.exitAircraft(true);
-    if (this.isDrivingCar) this.toggleBoardOrExitCar();
+    if (this.isDrivingCar) this.toggleBoardOrExitCar(true);
     if (this.isRidingTrain) this.exitTrain(true);
     this.iceVel.vx = 0;
     this.iceVel.vz = 0;
+    if (this.skiRaceStatus !== 'idle') {
+      this.resetSkiRace();
+    }
 
     this.playerPos.x = SKI_SUMMIT_SPAWN.x;
     this.playerPos.z = SKI_SUMMIT_SPAWN.z;
     this.playerYaw = SKI_SUMMIT_SPAWN.yaw;
+    this.wasOutdoors = true;
+    this.cityWorld.setCasinoRoofVisible(true);
     this.enterSkiMode(SKI_SUMMIT_SPAWN.x, SKI_SUMMIT_SPAWN.z, SKI_SUMMIT_SPAWN.yaw);
 
     this.cameraYaw = Math.PI;
-    this.cameraPitch = 0.30;
+    this.cameraPitch = 0.42;
     this.cameraDistance = 13.8;
     this.snapCameraRig(SKI_SUMMIT_SPAWN.x, SKI_SUMMIT_SPAWN.z);
     this.confetti.burst(SKI_SUMMIT_SPAWN.x, getSkiGroundY(SKI_SUMMIT_SPAWN.x, SKI_SUMMIT_SPAWN.z) + 1.4, SKI_SUMMIT_SPAWN.z, 22);
     soundEngine.playTeleport();
+    const roomLabel = getRoomLabelAt(this.playerPos);
+    if (roomLabel !== this.lastRoomLabel) {
+      this.lastRoomLabel = roomLabel;
+      this.callbacks.onRoomChange?.(roomLabel);
+    }
     this.emitMinimapSnapshot();
+  }
+
+  public startSkiRace(ignoreMovementBlock = false): void {
+    if (this.screenState !== 'playing' || (this.movementBlocked && !ignoreMovementBlock)) return;
+    this.warpToSkiSummit(ignoreMovementBlock);
+    this.skiRaceStatus = 'countdown';
+    this.skiRaceCountdown = 3.1;
+    this.skiRaceTime = 0;
+    this.skiRaceCpIdx = 0;
+    this.skiRacePosition = 4;
+    this.skiRacePlacement = null;
+    this.skiRaceStandings = [];
+    this.skiAiRacers = createAiSkierStates('race');
+    this.skiWorld.syncRacers(this.skiAiRacers, this.elapsed);
+    this.skiWorld.setStartLights('red');
+    const firstCp = SKI_RACE_CHECKPOINTS[0];
+    this.skiWorld.setCheckpointBeacon(firstCp.x, firstCp.z);
+    soundEngine.playTick(1.0);
+    this.emitSkiRaceHud(true);
+    this.emitMinimapSnapshot();
+  }
+
+  public resetSkiRace(): void {
+    this.skiRaceStatus = 'idle';
+    this.skiRaceCountdown = 0;
+    this.skiRaceTime = 0;
+    this.skiRaceCpIdx = 0;
+    this.skiRacePosition = 4;
+    this.skiRacePlacement = null;
+    this.skiRaceStandings = [];
+    this.skiAiRacers = createAiSkierStates('ambient');
+    this.skiWorld.setStartLights('off');
+    this.skiWorld.setCheckpointBeacon(null);
+    this.emitSkiRaceHud(true);
+  }
+
+  private finishSkiRace(): void {
+    this.skiRaceStatus = 'finished';
+    this.skiRacePlacement = this.skiRacePosition;
+    this.skiRaceFinishTimer = 4.8;
+    this.skiWorld.setStartLights('off');
+    this.skiWorld.setCheckpointBeacon(null);
+    const reward = SKI_RACE_REWARDS[Math.max(0, Math.min(SKI_RACE_REWARDS.length - 1, this.skiRacePosition - 1))];
+    soundEngine.playWin(this.skiRacePosition === 1);
+    this.confetti.burst(this.skiState.x, this.skiState.y + 1.5, this.skiState.z, this.skiRacePosition === 1 ? 42 : 24);
+
+    const playerProgress = computeSkiRaceProgress(this.skiState.z);
+    const entries: Array<{ progress: number; name: string; isPlayer: boolean }> = this.skiAiRacers.map((ai) => ({
+      progress: ai.finishProgress,
+      name: ai.config.name,
+      isPlayer: false,
+    }));
+    entries.push({ progress: playerProgress, name: 'Vous', isPlayer: true });
+    entries.sort((a, b) => b.progress - a.progress);
+    this.skiRaceStandings = entries.map((e, idx) => ({ name: e.name, isPlayer: e.isPlayer, place: idx + 1 }));
+
+    this.callbacks.onSkiRaceFinished?.(this.skiRacePosition, reward);
+    this.emitSkiRaceHud(true);
+  }
+
+  private updateSkiRace(dt: number): void {
+    if (this.skiRaceStatus === 'idle') {
+      for (let i = 0; i < this.skiAiRacers.length; i++) {
+        stepAiSkierState(this.skiAiRacers[i], 'ambient', this.skiState.z, this.elapsed, dt);
+      }
+      this.skiWorld.syncRacers(this.skiAiRacers, this.elapsed);
+      return;
+    }
+
+    if (this.skiRaceStatus === 'countdown') {
+      const before = Math.ceil(this.skiRaceCountdown);
+      this.skiRaceCountdown -= dt;
+      const after = Math.ceil(this.skiRaceCountdown);
+      if (after !== before && after > 0) {
+        soundEngine.playTick(1 + (3 - after) * 0.15);
+      }
+      if (this.skiRaceCountdown <= 0) {
+        this.skiRaceStatus = 'racing';
+        soundEngine.playDash();
+        soundEngine.playWin(false);
+        this.skiWorld.setStartLights('green');
+        this.emitSkiRaceHud(true);
+      } else {
+        this.skiWorld.setStartLights(this.skiRaceCountdown > 1.8 ? 'red' : 'amber');
+        this.emitSkiRaceHud(false);
+      }
+      this.skiWorld.syncRacers(this.skiAiRacers, this.elapsed);
+      return;
+    }
+
+    this.skiRaceTime += dt;
+    this.skiWorld.setStartLights(this.skiRaceTime < 2.2 ? 'green' : 'off');
+
+    for (let i = 0; i < this.skiAiRacers.length; i++) {
+      stepAiSkierState(this.skiAiRacers[i], 'race', this.skiState.z, this.elapsed, dt);
+    }
+    this.skiWorld.syncRacers(this.skiAiRacers, this.elapsed);
+
+    if (this.skiRaceStatus === 'finished') {
+      this.skiRaceFinishTimer -= dt;
+      if (this.skiRaceFinishTimer <= 0) {
+        this.resetSkiRace();
+      } else {
+        this.emitSkiRaceHud(false);
+      }
+      return;
+    }
+
+    // Contrôle des checkpoints & ligne d'arrivée
+    const cp = SKI_RACE_CHECKPOINTS[this.skiRaceCpIdx];
+    if (cp) {
+      this.skiWorld.setCheckpointBeacon(cp.x, cp.z);
+      if (this.skiState.z >= cp.z) {
+        if (this.skiRaceCpIdx >= SKI_RACE_CHECKPOINTS.length - 1 || this.skiState.z >= SKI_RACE_FINISH_Z) {
+          this.finishSkiRace();
+          return;
+        }
+        this.skiRaceCpIdx += 1;
+        soundEngine.playTick(1.12);
+      }
+    }
+
+    const playerProgress = computeSkiRaceProgress(this.skiState.z);
+    const rankEntries: Array<{ progress: number }> = this.skiAiRacers.map((ai) => ({ progress: ai.finishProgress }));
+    rankEntries.push({ progress: playerProgress });
+    rankEntries.sort((a, b) => b.progress - a.progress);
+    const rank = rankEntries.findIndex((e) => e.progress === playerProgress) + 1;
+    this.skiRacePosition = Math.max(1, Math.min(4, rank || 4));
+
+    this.skiRaceHudEmitTimer -= dt;
+    if (this.skiRaceHudEmitTimer <= 0) {
+      this.skiRaceHudEmitTimer = 0.12;
+      this.emitSkiRaceHud(false);
+    }
+  }
+
+  private emitSkiRaceHud(force: boolean): void {
+    if (!this.callbacks.onSkiRaceStateChange) return;
+    if (!force && this.skiRaceStatus === 'idle') return;
+    const olympicPassed = this.skiState.passedGates.filter((id) => SKI_OLYMPIC_GATE_IDS.includes(id)).length;
+    this.callbacks.onSkiRaceStateChange({
+      status: this.skiRaceStatus,
+      countdown: Math.max(0, Math.ceil(this.skiRaceCountdown)),
+      checkpoint: Math.min(this.skiRaceCpIdx + 1, SKI_RACE_CHECKPOINTS.length),
+      totalCheckpoints: SKI_RACE_CHECKPOINTS.length,
+      gatesPassed: olympicPassed,
+      totalGates: SKI_OLYMPIC_GATE_IDS.length,
+      position: this.skiRacePosition,
+      racerCount: this.skiAiRacers.length + 1,
+      timeSec: Math.round(this.skiRaceTime * 10) / 10,
+      placement: this.skiRacePlacement,
+      reward:
+        this.skiRacePlacement !== null
+          ? SKI_RACE_REWARDS[Math.max(0, Math.min(SKI_RACE_REWARDS.length - 1, this.skiRacePlacement - 1))]
+          : 0,
+      standings: this.skiRaceStandings,
+    });
   }
 
   public boardTrain(): boolean {
@@ -1373,6 +1583,7 @@ export class CasinoEngine {
     this.cameraPitch = 0.34;
     this.cameraDistance = 14.2;
     this.wasOutdoors = true;
+    this.cityWorld.setCasinoRoofVisible(true);
     this.snapCameraRig(safe.x, safe.z);
     this.confetti.burst(safe.x, gy + 1.3, safe.z, 22);
     soundEngine.playTeleport();
@@ -1386,8 +1597,8 @@ export class CasinoEngine {
     return true;
   }
 
-  public toggleBoardOrExitCar(): void {
-    if (this.screenState !== 'playing' || this.movementBlocked) return;
+  public toggleBoardOrExitCar(ignoreMovementBlock = false): void {
+    if (this.screenState !== 'playing' || (this.movementBlocked && !ignoreMovementBlock)) return;
     if (this.isRidingTrain) {
       this.exitTrain(false);
       return;
@@ -1536,11 +1747,19 @@ export class CasinoEngine {
 
   private syncSkiHud(force = false): void {
     const nearChairlift = this.isNearChairlift();
+    const nearRaceStart =
+      this.skiState.active &&
+      this.skiRaceStatus === 'idle' &&
+      isNearSkiRaceStart(this.playerPos.x, this.playerPos.z);
     const active = this.skiState.active;
     const speedKmh = active ? Math.round(Math.hypot(this.skiState.vx, this.skiState.vz) * 3.8) : 0;
     const altitudeM = active ? Math.max(0, Math.round(this.skiState.y)) : 0;
+    const gatesPassed = active
+      ? this.skiState.passedGates.filter((id) => SKI_OLYMPIC_GATE_IDS.includes(id)).length
+      : 0;
+    const totalGates = SKI_OLYMPIC_GATE_IDS.length;
     const tricksStr = active ? this.skiState.trickLabels.join(' + ') : '';
-    const sig = `${active ? 1 : 0}|${this.skiState.airborne ? 1 : 0}|${speedKmh}|${altitudeM}|${tricksStr}|${nearChairlift ? 1 : 0}|${this.skiLastResultText ?? ''}`;
+    const sig = `${active ? 1 : 0}|${this.skiState.airborne ? 1 : 0}|${speedKmh}|${altitudeM}|${gatesPassed}|${tricksStr}|${nearChairlift ? 1 : 0}|${nearRaceStart ? 1 : 0}|${this.skiLastResultText ?? ''}`;
     if (force || sig !== this.lastSkiSig) {
       this.lastSkiSig = sig;
       this.callbacks.onSkiStateChange?.({
@@ -1550,6 +1769,9 @@ export class CasinoEngine {
         altitudeM,
         activeTricks: active ? [...this.skiState.trickLabels] : [],
         nearChairlift,
+        nearRaceStart,
+        gatesPassed,
+        totalGates,
         lastResultText: this.skiLastResultText,
       });
     }
@@ -1560,7 +1782,7 @@ export class CasinoEngine {
       this.exitAircraft(true);
     }
     if (this.isDrivingCar) {
-      this.toggleBoardOrExitCar();
+      this.toggleBoardOrExitCar(true);
     }
     if (this.isRidingTrain) {
       this.exitTrain(true);
@@ -1573,7 +1795,7 @@ export class CasinoEngine {
       return this.travelToTrainStation(zoneId);
     }
     if (zoneId === 'ski-summit') {
-      this.warpToSkiSummit();
+      this.warpToSkiSummit(true);
       return true;
     }
 
@@ -1660,6 +1882,7 @@ export class CasinoEngine {
 
     const outdoors = isOutdoorCityCoord(safe.x, safe.z) || isInAirportRegion(safe.x, safe.z) || isInSkiRegion(safe.x, safe.z);
     this.wasOutdoors = outdoors;
+    this.cityWorld.setCasinoRoofVisible(outdoors);
     if (outdoors) {
       this.cameraPitch = 0.34;
       this.cameraDistance = 14.2;
@@ -1808,6 +2031,19 @@ export class CasinoEngine {
               z: TRACK_POINTS[GATE_TRACK_IDX[this.raceGateIdx]].z,
             }
           : null,
+      skiRacers: isInSkiRegion(this.playerPos.x, this.playerPos.z)
+        ? this.skiAiRacers.map((sr) => ({
+            x: sr.x,
+            z: sr.z,
+            color: `#${sr.config.suitColor.toString(16).padStart(6, '0')}`,
+          }))
+        : undefined,
+      skiNextCheckpoint:
+        this.skiRaceStatus === 'racing' || this.skiRaceStatus === 'countdown'
+          ? SKI_RACE_CHECKPOINTS[this.skiRaceCpIdx]
+            ? { x: SKI_RACE_CHECKPOINTS[this.skiRaceCpIdx].x, z: SKI_RACE_CHECKPOINTS[this.skiRaceCpIdx].z }
+            : null
+          : null,
     });
   }
 
@@ -1851,6 +2087,10 @@ export class CasinoEngine {
       if (this.isNearRaceStart()) {
         this.startRaceCountdown();
       }
+      return;
+    }
+    if (this.skiState.active && isNearSkiRaceStart(this.playerPos.x, this.playerPos.z) && this.skiRaceStatus === 'idle') {
+      this.startSkiRace();
       return;
     }
     const candidates: Array<{
@@ -2126,11 +2366,7 @@ export class CasinoEngine {
     this.trainWorld.sync(this.trainState, this.elapsed, dt);
     this.skiWorld.update(this.elapsed);
 
-    const trainObs = [
-      { x: this.trainState.locomotive.x, z: this.trainState.locomotive.z },
-      { x: this.trainState.wagons[0].x, z: this.trainState.wagons[0].z },
-      { x: this.trainState.wagons[1].x, z: this.trainState.wagons[1].z },
-    ];
+    const trainObs = sampleTrainEnvelope(this.trainState);
 
     if (this.screenState === 'title') {
       const tourAngle = this.elapsed * 0.16;
@@ -2332,6 +2568,21 @@ export class CasinoEngine {
           }
         }
 
+        // Collision solide entre la voiture du joueur et la rame du Candy Express
+        for (let t = 0; t < trainObs.length; t++) {
+          const tb = trainObs[t];
+          const dx = cx - tb.x;
+          const dz = cz - tb.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.001 && dist < 2.55) {
+            const push = 2.55 - dist;
+            cx += (dx / dist) * push;
+            cz += (dz / dist) * push;
+            phys.speed *= 0.45;
+            phys.lateralSpeed *= 0.4;
+          }
+        }
+
         const moved = Math.hypot(cx - phys.x, cz - phys.z);
         if (stepDist > 0.04 && moved < stepDist * 0.4) {
           phys.speed *= this.raceStatus === 'racing' ? 0.68 : 0.55;
@@ -2402,6 +2653,7 @@ export class CasinoEngine {
             tuck: tuckHeld,
             jumpOrGrab: grabHeld,
             jumpJustPressed: jumpNow,
+            raceHold: this.skiRaceStatus === 'countdown',
             dt,
           });
 
@@ -2441,6 +2693,14 @@ export class CasinoEngine {
             this.skiLastResultText = skiRes.gateLabel;
             this.skiLastResultTimer = 2.0;
             this.callbacks.onSkiBonus?.(skiRes.gateReward, skiRes.gateLabel);
+          }
+          if (skiRes.sweepBonus > 0) {
+            soundEngine.playWin(true);
+            this.confetti.burst(this.skiState.x, this.skiState.y + 1.4, this.skiState.z, 36);
+            const sweepMsg = `Grand Chelem Slalom · +${skiRes.sweepBonus} bonbons !`;
+            this.skiLastResultText = sweepMsg;
+            this.skiLastResultTimer = 3.5;
+            this.callbacks.onSkiBonus?.(skiRes.sweepBonus, sweepMsg);
           }
 
           this.player.root.position.set(this.skiState.x, this.skiState.y, this.skiState.z);
@@ -2613,6 +2873,18 @@ export class CasinoEngine {
                 curZ = resolved.z;
               }
 
+              for (let t = 0; t < trainObs.length; t++) {
+                const tb = trainObs[t];
+                const tdx = curX - tb.x;
+                const tdz = curZ - tb.z;
+                const distT = Math.hypot(tdx, tdz);
+                if (distT > 0.001 && distT < 1.85) {
+                  const push = 1.85 - distT;
+                  curX += (tdx / distT) * push;
+                  curZ += (tdz / distT) * push;
+                }
+              }
+
               const actualDist = Math.hypot(curX - prevX, curZ - prevZ);
               this.playerPos.x = curX;
               this.playerPos.z = curZ;
@@ -2731,6 +3003,7 @@ export class CasinoEngine {
     }
 
     this.updateRace(dt);
+    this.updateSkiRace(dt);
     this.emitCircuitNear();
 
     const nearest = findNearestBooth(this.playerPos, BOOTHS);
@@ -2827,7 +3100,8 @@ export class CasinoEngine {
     const bgColor = this.scene.background as THREE.Color;
     bgColor.lerp(isOutdoors ? _outdoorSkyColor : _indoorSkyColor, envDamp);
     this.sceneFog.color.copy(bgColor);
-    const targetFogDensity = activeCraft ? 0.0022 : isOutdoors ? 0.0036 : 0.011;
+    const onSki = isInSkiRegion(this.playerPos.x, this.playerPos.z);
+    const targetFogDensity = activeCraft || onSki ? 0.0020 : isOutdoors ? 0.0036 : 0.011;
     this.sceneFog.density = THREE.MathUtils.lerp(this.sceneFog.density, targetFogDensity, envDamp);
     this.hemiLight.color.lerp(isOutdoors ? _outdoorHemiSky : _indoorHemiSky, envDamp);
     this.hemiLight.groundColor.lerp(isOutdoors ? _outdoorHemiGround : _indoorHemiGround, envDamp);

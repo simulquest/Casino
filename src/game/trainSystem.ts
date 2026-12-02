@@ -348,3 +348,35 @@ export function getTrainDeckPose(state: TrainState, wagonIndex: 0 | 1 = 0): { x:
     yaw: w.yaw,
   };
 }
+
+/**
+ * Retourne 9 points répartis tout le long de la rame (du chasse-neige avant à l'arrière du 2e wagon)
+ * pour garantir une détection d'obstacle continue sans angle mort entre les voitures et le train.
+ */
+export function sampleTrainEnvelope(state: TrainState): Array<{ x: number; z: number }> {
+  const offsets = [2.8, 0.4, -2.0, -4.8, -7.6, -10.2, -12.6, -15.2, -17.6];
+  return offsets.map((off) => {
+    const pt = sampleTrainTrack(state.progress + off);
+    return { x: pt.x, z: pt.z };
+  });
+}
+
+/**
+ * Indique si une coordonnée XZ se trouve sur ou juste à côté de la voie ferrée du Candy Express.
+ */
+export function isPointNearTrainTrack(x: number, z: number, margin = 2.0): boolean {
+  for (let i = 0; i < TRACK_SEGMENTS.length; i++) {
+    const seg = TRACK_SEGMENTS[i];
+    const vx = seg.bx - seg.ax;
+    const vz = seg.bz - seg.az;
+    const lenSq = vx * vx + vz * vz;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - seg.ax) * vx + (z - seg.az) * vz) / lenSq)) : 0;
+    const cx = seg.ax + vx * t;
+    const cz = seg.az + vz * t;
+    if (Math.hypot(x - cx, z - cz) <= margin) {
+      return true;
+    }
+  }
+  return false;
+}
+

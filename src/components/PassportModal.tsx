@@ -10,10 +10,13 @@ import {
   isDailyGiftReady,
 } from '../game/progression';
 import { CandyCoinIcon } from './CandyIcons';
+import { MobilePanelNav, NavigableMobilePanel } from './MobilePanelNav';
 
 interface PassportModalProps {
   progression: PlayerProgressionState;
   openedChestsCount: number;
+  claimableQuestsCount?: number;
+  onSwitchPanel?: (panel: NavigableMobilePanel) => void;
   onClaimDailyGift: () => void;
   onClaimQuest: (questId: string) => void;
   onClose: () => void;
@@ -22,6 +25,8 @@ interface PassportModalProps {
 export const PassportModal: React.FC<PassportModalProps> = ({
   progression,
   openedChestsCount,
+  claimableQuestsCount = 0,
+  onSwitchPanel,
   onClaimDailyGift,
   onClaimQuest,
   onClose,
@@ -50,6 +55,14 @@ export const PassportModal: React.FC<PassportModalProps> = ({
           boxShadow: '0 24px 70px rgba(0, 0, 0, 0.85)',
         }}
       >
+        {onSwitchPanel && (
+          <MobilePanelNav
+            active="passport"
+            claimableCount={claimableQuestsCount}
+            dailyReady={dailyReady}
+            onSelect={onSwitchPanel}
+          />
+        )}
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
             <span className="block text-[11px] uppercase tracking-[0.18em] text-amber-300/80 font-bold">

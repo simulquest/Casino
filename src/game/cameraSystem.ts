@@ -193,7 +193,7 @@ export function getCameraCeilingAt(
     ) {
       return 3.65; // Pavillon des Paris
     }
-    if (px < -144 || camX < -144) return 68.0;
+    if (px < -144 || camX < -144) return 118.0;
     return 44.0;
   }
 
@@ -377,13 +377,13 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
 
   // Garde-fous doux d'environnement extérieur (façade du casino, toit du garage, aérodrome, montagne ski, ville agrandie)
   if (input.isFlying) {
-    camX = Math.max(-248, Math.min(182, camX));
-    camZ = Math.max(-92, Math.min(218, camZ));
+    camX = Math.max(-372, Math.min(182, camX));
+    camZ = Math.max(-232, Math.min(218, camZ));
   } else if (isOutdoorCityCoord(px, pz)) {
     if (px <= -144.5) {
-      // Zone Alpine Mont Bonbon & sentier d'accès ski
-      camX = Math.max(-246, Math.min(-134, camX));
-      camZ = Math.max(-54, Math.min(162, camZ));
+      // Grand Domaine Alpin Mont Bonbon & sentier d'accès ski
+      camX = Math.max(-364, Math.min(-134, camX));
+      camZ = Math.max(-226, Math.min(162, camZ));
     } else if (px >= 71.0 && pz >= 42.0 && pz <= 188.0) {
       // Zone Aérodrome Candy Wing & raccordement Est
       camX = Math.max(58.0, Math.min(162.0, camX));

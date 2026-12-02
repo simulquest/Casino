@@ -2,11 +2,15 @@ import React from 'react';
 import { Check, Lock, Shirt, X } from 'lucide-react';
 import { OUTFITS, OutfitConfig } from '../game/progression';
 import { CandyCoinIcon } from './CandyIcons';
+import { MobilePanelNav, NavigableMobilePanel } from './MobilePanelNav';
 
 interface WardrobeModalProps {
   balance: number;
   unlockedOutfits: string[];
   equippedOutfitId: string;
+  claimableQuestsCount?: number;
+  dailyGiftReady?: boolean;
+  onSwitchPanel?: (panel: NavigableMobilePanel) => void;
   onSelectOrBuy: (outfit: OutfitConfig) => void;
   onClose: () => void;
 }
@@ -15,6 +19,9 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
   balance,
   unlockedOutfits,
   equippedOutfitId,
+  claimableQuestsCount = 0,
+  dailyGiftReady = false,
+  onSwitchPanel,
   onSelectOrBuy,
   onClose,
 }) => {
@@ -37,6 +44,14 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
           boxShadow: '0 24px 70px rgba(0, 0, 0, 0.85)',
         }}
       >
+        {onSwitchPanel && (
+          <MobilePanelNav
+            active="wardrobe"
+            claimableCount={claimableQuestsCount}
+            dailyReady={dailyGiftReady}
+            onSelect={onSwitchPanel}
+          />
+        )}
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
             <span className="block text-[11px] uppercase tracking-[0.18em] text-amber-300/80 font-bold">

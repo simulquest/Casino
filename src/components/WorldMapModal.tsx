@@ -2,11 +2,15 @@ import React, { useMemo } from 'react';
 import { Compass, Lock, Navigation, X } from 'lucide-react';
 import { BOOTHS, WALKABLE_ZONES } from '../game/config';
 import { MinimapSnapshot, getMinimapRects, worldToMinimap } from '../game/minimap';
+import { MobilePanelNav, NavigableMobilePanel } from './MobilePanelNav';
 
 interface WorldMapModalProps {
   snapshot: MinimapSnapshot;
   visitedRooms: string[];
   currentRoom: string;
+  claimableQuestsCount?: number;
+  dailyGiftReady?: boolean;
+  onSwitchPanel?: (panel: NavigableMobilePanel) => void;
   onTeleport: (zoneId: string) => void;
   onClose: () => void;
 }
@@ -19,6 +23,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   snapshot,
   visitedRooms,
   currentRoom,
+  claimableQuestsCount = 0,
+  dailyGiftReady = false,
+  onSwitchPanel,
   onTeleport,
   onClose,
 }) => {
@@ -56,6 +63,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           boxShadow: '0 24px 70px rgba(0, 0, 0, 0.85)',
         }}
       >
+        {onSwitchPanel && (
+          <MobilePanelNav
+            active="map"
+            claimableCount={claimableQuestsCount}
+            dailyReady={dailyGiftReady}
+            onSelect={onSwitchPanel}
+          />
+        )}
         <div className="flex items-start justify-between gap-3 mb-4">
           <div>
             <span className="block text-[11px] uppercase tracking-[0.18em] text-amber-300/80 font-bold">
@@ -343,10 +358,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
               >
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold text-cyan-200 truncate">
-                    Mont Bonbon · Sommet de Ski & Tremplins
+                    Mont Bonbon · 3 Pistes & Course
                   </div>
                   <div className="text-[11px] text-cyan-200/75 truncate">
-                    Descente, Slalom, Télésiège & Figures aériennes à bonbons
+                    Pistes Bleue/Rouge/Noire, Slaloms, Tremplins & Descente
                   </div>
                 </div>
                 <button

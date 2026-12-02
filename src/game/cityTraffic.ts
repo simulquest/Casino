@@ -1,4 +1,5 @@
 import { CITY_BUILDINGS, GARAGE_BOUNDS, buildingWorldFootprint } from './cityLayout';
+import { isPointNearTrainTrack } from './trainSystem';
 
 export interface RoadNode {
   id: string;
@@ -55,9 +56,12 @@ export interface CityCarState {
   blockedTimer: number;
 }
 
-const LANE_OFFSET = 2.45; // Right-hand driving lane offset
+const LANE_OFFSET = 3.15; // Voie de droite bien dégagée de la voie ferrée centrale (±1.03m)
 
-function computeLanePoint(from: RoadNode, to: RoadNode): { x: number; z: number; dx: number; dz: number } {
+function computeLaneSegment(
+  from: RoadNode,
+  to: RoadNode,
+): { startX: number; startZ: number; endX: number; endZ: number; dx: number; dz: number; len: number } {
   const vx = to.x - from.x;
   const vz = to.z - from.z;
   const len = Math.hypot(vx, vz) || 1;
@@ -66,11 +70,19 @@ function computeLanePoint(from: RoadNode, to: RoadNode): { x: number; z: number;
   const rx = -fz;
   const rz = fx;
   return {
-    x: to.x + rx * LANE_OFFSET,
-    z: to.z + rz * LANE_OFFSET,
+    startX: from.x + rx * LANE_OFFSET,
+    startZ: from.z + rz * LANE_OFFSET,
+    endX: to.x + rx * LANE_OFFSET,
+    endZ: to.z + rz * LANE_OFFSET,
     dx: fx,
     dz: fz,
+    len,
   };
+}
+
+function computeLanePoint(from: RoadNode, to: RoadNode): { x: number; z: number; dx: number; dz: number } {
+  const seg = computeLaneSegment(from, to);
+  return { x: seg.endX, z: seg.endZ, dx: seg.dx, dz: seg.dz };
 }
 
 function pickNextRoadNode(
@@ -173,17 +185,31 @@ export function stepCityCars(
     const to = ROAD_NODE_MAP.get(car.toNodeId);
     if (!from || !to) continue;
 
-    const targetPt = computeLanePoint(from, to);
-    const dx = targetPt.x - car.x;
-    const dz = targetPt.z - car.z;
-    const distToTarget = Math.hypot(dx, dz);
+    const seg = computeLaneSegment(from, to);
+    const relX = car.x - seg.startX;
+    const relZ = car.z - seg.startZ;
+    const projAlong = Math.max(0, Math.min(seg.len, relX * seg.dx + relZ * seg.dz));
+    const remainingAlong = seg.len - projAlong;
+    const distToEnd = Math.hypot(seg.endX - car.x, seg.endZ - car.z);
+
+    // Point de guidage sur la ligne de voie : capture rapide de la voie en sortie de virage
+    const laneRx = -seg.dz;
+    const laneRz = seg.dx;
+    const lateralOffset = Math.abs(relX * laneRx + relZ * laneRz);
+    const lookStep = lateralOffset > 0.45 ? 1.5 : 3.8;
+    const lookAlong = Math.min(seg.len, projAlong + lookStep);
+    const aimX = seg.startX + seg.dx * lookAlong;
+    const aimZ = seg.startZ + seg.dz * lookAlong;
+    const dx = aimX - car.x;
+    const dz = aimZ - car.z;
+    const distToAim = Math.hypot(dx, dz);
 
     const fwdX = Math.sin(car.yaw);
     const fwdZ = Math.cos(car.yaw);
     const rightX = -fwdZ;
     const rightZ = fwdX;
 
-    let blockedByPlayer = false;
+    let blockedByExternal = false;
     let blockedByCar = false;
     let leadCarSpeed = car.maxSpeed;
 
@@ -193,25 +219,48 @@ export function stepCityCars(
       const pFwd = pdx * fwdX + pdz * fwdZ;
       const pLat = pdx * rightX + pdz * rightZ;
       if (pFwd > 0.3 && pFwd < 4.6 && Math.abs(pLat) < 1.65) {
-        blockedByPlayer = true;
+        blockedByExternal = true;
       }
     }
 
-    if (!blockedByPlayer && trainBodies) {
+    if (!blockedByExternal && trainBodies && trainBodies.length > 0) {
+      // 1) Freinage direct si un élément du train empiète sur le couloir immédiat devant la voiture
+      // (Demi-largeur train 1.03m + demi-largeur voiture 0.92m + marge = 2.35m ; voie parallèle à 3.15m reste fluide)
       for (let t = 0; t < trainBodies.length; t++) {
         const tb = trainBodies[t];
         const tdx = tb.x - car.x;
         const tdz = tb.z - car.z;
+        const distTrain = Math.hypot(tdx, tdz);
         const tFwd = tdx * fwdX + tdz * fwdZ;
         const tLat = tdx * rightX + tdz * rightZ;
-        if (tFwd > 0 && tFwd < 8.0 && Math.abs(tLat) < 3.4) {
-          blockedByPlayer = true;
+        if ((tFwd > -0.6 && tFwd < 8.5 && Math.abs(tLat) < 2.35) || distTrain < 2.55) {
+          blockedByExternal = true;
           break;
+        }
+      }
+
+      // 2) Détection des passages à niveau devant la voiture (à 3m, 6.5m et 10m dans son axe ou au carrefour)
+      if (!blockedByExternal) {
+        const probeDists = [3.0, 6.5, 10.0];
+        for (let p = 0; p < probeDists.length; p++) {
+          const d = probeDists[p];
+          const px = car.x + fwdX * d;
+          const pz = car.z + fwdZ * d;
+          if (isPointNearTrainTrack(px, pz, 1.95)) {
+            for (let t = 0; t < trainBodies.length; t++) {
+              const tb = trainBodies[t];
+              if (Math.hypot(tb.x - px, tb.z - pz) < 15.5) {
+                blockedByExternal = true;
+                break;
+              }
+            }
+            if (blockedByExternal) break;
+          }
         }
       }
     }
 
-    if (!blockedByPlayer) {
+    if (!blockedByExternal) {
       for (let j = 0; j < cars.length; j++) {
         if (i === j) continue;
         const other = cars[j];
@@ -248,17 +297,17 @@ export function stepCityCars(
       car.blockedTimer = 0;
     }
 
-    const desiredSpeed = blockedByPlayer || blockedByCar ? 0 : leadCarSpeed;
-    car.speed += (desiredSpeed - car.speed) * Math.min(1, 7.0 * dt);
+    const desiredSpeed = blockedByExternal || blockedByCar ? 0 : leadCarSpeed;
+    car.speed += (desiredSpeed - car.speed) * Math.min(1, 8.0 * dt);
 
-    if (distToTarget < 1.8) {
+    if (distToEnd < 0.7 || remainingAlong < 0.55) {
       const next = pickNextRoadNode(car.toNodeId, car.fromNodeId, cars, car.id, randFn);
       car.fromNodeId = car.toNodeId;
       car.toNodeId = next.id;
-    } else if (car.speed > 0.05) {
-      const nx = dx / distToTarget;
-      const nz = dz / distToTarget;
-      const step = Math.min(distToTarget, car.speed * dt);
+    } else if (car.speed > 0.05 && distToAim > 0.01) {
+      const nx = dx / distToAim;
+      const nz = dz / distToAim;
+      const step = Math.min(distToEnd, car.speed * dt);
       car.x += nx * step;
       car.z += nz * step;
       car.wheelPhase += step * 2.8;
@@ -267,7 +316,23 @@ export function stepCityCars(
       let diff = desiredYaw - car.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      car.yaw += diff * Math.min(1, 9.5 * dt);
+      car.yaw += diff * Math.min(1, 10.5 * dt);
+    }
+
+    // Garde-fou physique anti-traversée : repousse hors du gabarit de la rame si contact imminent
+    if (trainBodies) {
+      for (let t = 0; t < trainBodies.length; t++) {
+        const tb = trainBodies[t];
+        const rx = car.x - tb.x;
+        const rz = car.z - tb.z;
+        const d = Math.hypot(rx, rz);
+        if (d > 0.001 && d < 2.45) {
+          const push = 2.45 - d;
+          car.x += (rx / d) * push;
+          car.z += (rz / d) * push;
+          car.speed = 0;
+        }
+      }
     }
   }
 }

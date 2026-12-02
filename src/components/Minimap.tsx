@@ -35,9 +35,11 @@ import {
   SKI_CONNECTOR_ZONE,
   SKI_LIFT_BOTTOM,
   SKI_LIFT_TOP,
+  SKI_RACE_FINISH_Z,
   SKI_RAMPS,
   SKI_SLALOM_GATES,
   SKI_SLOPE_BOUNDS,
+  getSkiRunCenterX,
   isInSkiRegion,
 } from '../game/skiPhysics';
 
@@ -293,6 +295,26 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   );
   const skiLiftBotPt = useMemo(() => skiProject(SKI_LIFT_BOTTOM.x, SKI_LIFT_BOTTOM.z), []);
   const skiLiftTopPt = useMemo(() => skiProject(SKI_LIFT_TOP.x, SKI_LIFT_TOP.z), []);
+  const skiRunLines = useMemo(() => {
+    const buildPath = (runId: 'noire' | 'rouge' | 'bleue') => {
+      const pts: string[] = [];
+      for (let z = SKI_SLOPE_BOUNDS.summitEndZ; z <= SKI_SLOPE_BOUNDS.baseStartZ; z += 18) {
+        const pt = skiProject(getSkiRunCenterX(runId, z), z);
+        pts.push(`${pt.x.toFixed(1)},${pt.y.toFixed(1)}`);
+      }
+      return pts.join(' ');
+    };
+    return {
+      noire: buildPath('noire'),
+      rouge: buildPath('rouge'),
+      bleue: buildPath('bleue'),
+    };
+  }, []);
+  const skiFinishLine = useMemo(() => {
+    const l = skiProject(-274, SKI_RACE_FINISH_Z);
+    const r = skiProject(-234, SKI_RACE_FINISH_Z);
+    return { x1: l.x, y1: l.y, x2: r.x, y2: r.y };
+  }, []);
 
   const playerPt = (() => {
     if (mode === 'ski') return skiProject(snapshot.playerX, snapshot.playerZ);
@@ -351,7 +373,19 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         {mode === 'ski' && (
           <>
             <rect x={skiConnectorRect.x} y={skiConnectorRect.y} width={skiConnectorRect.w} height={skiConnectorRect.h} fill="#334155" />
-            <rect x={skiSlopeRect.x} y={skiSlopeRect.y} width={skiSlopeRect.w} height={skiSlopeRect.h} rx={3} fill="#e2e8f0" fillOpacity={0.22} stroke="#bae6fd" strokeWidth={1} />
+            <rect x={skiSlopeRect.x} y={skiSlopeRect.y} width={skiSlopeRect.w} height={skiSlopeRect.h} rx={3} fill="#e2e8f0" fillOpacity={0.18} stroke="#bae6fd" strokeWidth={1} />
+            <polyline points={skiRunLines.noire} fill="none" stroke="#64748b" strokeWidth={6} strokeOpacity={0.65} strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={skiRunLines.rouge} fill="none" stroke="#f43f5e" strokeWidth={7} strokeOpacity={0.45} strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={skiRunLines.bleue} fill="none" stroke="#38bdf8" strokeWidth={6} strokeOpacity={0.5} strokeLinecap="round" strokeLinejoin="round" />
+            <line
+              x1={skiFinishLine.x1}
+              y1={skiFinishLine.y1}
+              x2={skiFinishLine.x2}
+              y2={skiFinishLine.y2}
+              stroke="#fbbf24"
+              strokeWidth={2}
+              strokeDasharray="2 1.5"
+            />
             <line
               x1={skiLiftBotPt.x}
               y1={skiLiftBotPt.y}
@@ -361,8 +395,8 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
               strokeWidth={1.3}
               strokeDasharray="3 2"
             />
-            <circle cx={skiLiftBotPt.x} cy={skiLiftBotPt.y} r={3.5} fill="#fbbf24" />
-            <circle cx={skiLiftTopPt.x} cy={skiLiftTopPt.y} r={3.5} fill="#38bdf8" />
+            <circle cx={skiLiftBotPt.x} cy={skiLiftBotPt.y} r={3} fill="#fbbf24" />
+            <circle cx={skiLiftTopPt.x} cy={skiLiftTopPt.y} r={3} fill="#38bdf8" />
             {SKI_RAMPS.map((r) => {
               const rect = boundsToMinimapRect(
                 r.x - r.halfW,
@@ -374,11 +408,23 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
                 MAP_HEIGHT,
                 MAP_PAD,
               );
-              return <rect key={r.id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={1} fill="#38bdf8" stroke="#facc15" strokeWidth={0.8} />;
+              return <rect key={r.id} x={rect.x} y={rect.y} width={Math.max(2.5, rect.w)} height={Math.max(2.5, rect.h)} rx={1} fill="#38bdf8" stroke="#facc15" strokeWidth={0.7} />;
             })}
             {SKI_SLALOM_GATES.map((g) => {
               const pt = skiProject(g.x, g.z);
-              return <circle key={g.id} cx={pt.x} cy={pt.y} r={2.2} fill={g.color === 'red' ? '#f43f5e' : '#38bdf8'} />;
+              return <circle key={g.id} cx={pt.x} cy={pt.y} r={1.6} fill={g.color === 'red' ? '#f43f5e' : '#38bdf8'} />;
+            })}
+            {snapshot.skiNextCheckpoint && (() => {
+              const cp = skiProject(snapshot.skiNextCheckpoint!.x, snapshot.skiNextCheckpoint!.z);
+              return (
+                <circle cx={cp.x} cy={cp.y} r={4.2} fill="none" stroke="#fde047" strokeWidth={1.5} strokeDasharray="2.5 1.5">
+                  <animate attributeName="r" values="3.2;5.2;3.2" dur="1.3s" repeatCount="indefinite" />
+                </circle>
+              );
+            })()}
+            {snapshot.skiRacers?.map((sr, idx) => {
+              const pt = skiProject(sr.x, sr.z);
+              return <circle key={`skier-${idx}`} cx={pt.x} cy={pt.y} r={2.2} fill={sr.color ?? '#fb7185'} stroke="#0f172a" strokeWidth={0.6} />;
             })}
           </>
         )}
