@@ -23,6 +23,7 @@ import { buildStandaloneCarMesh } from './cityActors';
 
 export interface CityWorldResult {
   group: THREE.Group;
+  setCasinoRoofVisible: (visible: boolean) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -650,7 +651,117 @@ export function buildCityWorld(): CityWorldResult {
   marqueeSnow.position.set(0, 7.88, 41.3);
   casinoFacadeGroup.add(marqueeSnow);
 
+  // Cladding extérieur Ouest, Nord & Est du Grand Palais (toujours visible de l'extérieur)
+  const addExtWall = (x: number, z: number, w: number, d: number) => {
+    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, WALL_HEIGHT, d)), casinoFacadeMat);
+    m.position.set(x, WALL_HEIGHT * 0.5, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    casinoFacadeGroup.add(m);
+    const topSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.16, 0.22, d + 0.16)), snowMat);
+    topSnow.position.set(x, WALL_HEIGHT + 0.12, z);
+    casinoFacadeGroup.add(topSnow);
+  };
+  // Façade Ouest complète (Saphir + Royal + Rubis : z in [-35, 35])
+  addExtWall(-42.3, 0, 0.65, 70.6);
+  // Façades Nord (Saphir NW, Impérial N, Sanctuaire Gold, Topaze NE)
+  addExtWall(-32, -35.3, 20.8, 0.65);
+  addExtWall(32, -35.3, 20.8, 0.65);
+  addExtWall(-14.2, -30, 0.65, 14.8);
+  addExtWall(14.2, -30, 0.65, 14.8);
+  addExtWall(0, -59.3, 24.8, 0.65);
+  addExtWall(-12.3, -53, 0.65, 12.8);
+  addExtWall(12.3, -53, 0.65, 12.8);
+  // Façade Est (hors galerie mezzanine z in [-4.5, 4.5])
+  addExtWall(42.3, -20.0, 0.65, 31.2);
+  addExtWall(42.3, 20.0, 0.65, 31.2);
+
   group.add(casinoFacadeGroup);
+
+  // --- 4b. Toit complet du Grand Candy Casino (visible depuis l'extérieur et en vol, masqué à l'intérieur) ---
+  const casinoExteriorRoofGroup = new THREE.Group();
+  const addRoofSlab = (x: number, z: number, w: number, d: number, y = WALL_HEIGHT + 0.22) => {
+    const cornice = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.5, 0.36, d + 0.5)), goldMat);
+    cornice.position.set(x, y - 0.1, z);
+    casinoExteriorRoofGroup.add(cornice);
+
+    const roofBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, 0.45, d)), darkRoofMat);
+    roofBase.position.set(x, y + 0.2, z);
+    roofBase.castShadow = true;
+    roofBase.receiveShadow = true;
+    casinoExteriorRoofGroup.add(roofBase);
+
+    const roofSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.35, 0.26, d - 0.35)), snowMat);
+    roofSnow.position.set(x, y + 0.52, z);
+    roofSnow.receiveShadow = true;
+    casinoExteriorRoofGroup.add(roofSnow);
+  };
+
+  const addMansardCap = (x: number, z: number, radiusTop: number, radiusBot: number, height: number, scaleX: number, scaleZ: number) => {
+    const cap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(radiusTop, radiusBot, height, 4)), darkRoofMat);
+    cap.rotation.y = Math.PI / 4;
+    cap.scale.set(scaleX, 1, scaleZ);
+    cap.position.set(x, WALL_HEIGHT + 0.35 + height * 0.5, z);
+    cap.castShadow = true;
+    casinoExteriorRoofGroup.add(cap);
+
+    const snowCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(radiusTop * 0.96, radiusBot * 0.96, height * 0.78, 4)), snowMat);
+    snowCap.rotation.y = Math.PI / 4;
+    snowCap.scale.set(scaleX * 0.98, 1, scaleZ * 0.98);
+    snowCap.position.set(x, WALL_HEIGHT + 0.68 + height * 0.46, z);
+    casinoExteriorRoofGroup.add(snowCap);
+  };
+
+  // Dalles de toiture sur les 10 salons et tous les couloirs
+  addRoofSlab(0, 0, 25.0, 23.0); // Salon Central
+  addRoofSlab(0, -30, 29.0, 15.0); // Salon Impérial Nord
+  addRoofSlab(0, -53, 25.0, 13.0); // Salon d'Or Sanctuaire
+  addRoofSlab(0, 30, 29.0, 14.8); // Salon Émeraude Sud
+  addRoofSlab(-32, 0, 21.2, 71.0); // Aile Ouest complète (Saphir + Royal + Rubis)
+  addRoofSlab(32, 0, 21.2, 71.0); // Aile Est complète (Topaze + Diamant + Améthyste)
+  // Couloirs de liaison
+  addRoofSlab(-18, 0, 13.0, 9.2, WALL_HEIGHT - 0.15);
+  addRoofSlab(18, 0, 13.0, 9.2, WALL_HEIGHT - 0.15);
+  addRoofSlab(0, -17, 9.2, 13.0, WALL_HEIGHT - 0.15);
+  addRoofSlab(0, 17, 9.2, 13.0, WALL_HEIGHT - 0.15);
+  addRoofSlab(0, -42, 9.2, 11.5, WALL_HEIGHT - 0.15);
+
+  // Pavillons mansardés enneigés sur les ailes et le sanctuaire
+  addMansardCap(-32, 0, 6.2, 9.4, 2.7, 0.98, 1.38); // Royal Ouest
+  addMansardCap(32, 0, 6.2, 9.4, 2.7, 0.98, 1.38); // Diamant Est
+  addMansardCap(-32, -28, 7.6, 11.0, 2.7, 1.3, 0.92); // Saphir NW
+  addMansardCap(32, -28, 7.6, 11.0, 2.7, 1.3, 0.92); // Topaze NE
+  addMansardCap(0, -30, 9.8, 13.8, 3.0, 1.36, 0.78); // Impérial N
+  addMansardCap(0, -53, 8.2, 11.8, 3.2, 1.32, 0.8); // Sanctuaire d'Or
+
+  // Grande Coupole Dorée Centrale & Flèche Couronne au-dessus du Salon Central (0, 0)
+  const domeBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(9.6, 10.6, 1.1, 8)), creamStoneMat);
+  domeBase.position.set(0, WALL_HEIGHT + 0.95, 0);
+  casinoExteriorRoofGroup.add(domeBase);
+
+  const domeMain = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.2, 9.4, 4.4, 8)), casinoFacadeMat);
+  domeMain.position.set(0, WALL_HEIGHT + 3.6, 0);
+  domeMain.castShadow = true;
+  casinoExteriorRoofGroup.add(domeMain);
+
+  const domeSnow = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(4.35, 9.55, 2.8, 8)), snowMat);
+  domeSnow.position.set(0, WALL_HEIGHT + 4.45, 0);
+  casinoExteriorRoofGroup.add(domeSnow);
+
+  const lanternRing = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.6, 3.6, 1.6, 8)), goldMat);
+  lanternRing.position.set(0, WALL_HEIGHT + 6.4, 0);
+  casinoExteriorRoofGroup.add(lanternRing);
+
+  const spireCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.4, 4.2, 8)), goldMat);
+  spireCone.position.set(0, WALL_HEIGHT + 9.2, 0);
+  casinoExteriorRoofGroup.add(spireCone);
+
+  const spireStar = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 0)), twinkleGoldMat);
+  spireStar.position.set(0, WALL_HEIGHT + 11.8, 0);
+  casinoExteriorRoofGroup.add(spireStar);
+
+  casinoExteriorRoofGroup.visible = false;
+  group.add(casinoExteriorRoofGroup);
 
   // --- 5. Place Royale Central Fountain (0, 78) ---
   const fountainGroup = new THREE.Group();
@@ -2280,6 +2391,9 @@ export function buildCityWorld(): CityWorldResult {
 
   return {
     group,
+    setCasinoRoofVisible(visible: boolean) {
+      casinoExteriorRoofGroup.visible = visible;
+    },
     update(elapsed: number) {
       fCandyCrown.rotation.y = elapsed * 0.85;
       fCandyCrown.position.y = 3.85 + Math.sin(elapsed * 2.1) * 0.08;

@@ -9,6 +9,7 @@ import { PassportModal } from './components/PassportModal';
 import { PauseModal } from './components/PauseModal';
 import { LoadingScreen } from './components/LoadingScreen';
 import { TouchJoysticks } from './components/TouchJoysticks';
+import { TrainModal } from './components/TrainModal';
 import { WardrobeModal } from './components/WardrobeModal';
 import { WorldMapModal } from './components/WorldMapModal';
 import {
@@ -60,6 +61,8 @@ import {
   JoystickInput,
   MovementHudState,
   RaceHudState,
+  SkiHudState,
+  TrainHudState,
 } from './scene/CasinoEngine';
 import { AircraftKind } from './game/vehiclePhysics';
 import {
@@ -70,7 +73,7 @@ import {
   validatePurchase,
 } from './game/shop';
 
-type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage' | 'shop';
+type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage' | 'shop' | 'train';
 
 function getInitialScreenState(): GameScreenState {
   return 'playing';
@@ -118,6 +121,23 @@ export default function App() {
     nearRaceStart: false,
     nearLoaner: false,
     isDriving: false,
+  });
+  const [trainState, setTrainState] = useState<TrainHudState>({
+    isRiding: false,
+    nearTrain: false,
+    nearStationId: null,
+    nearStationName: null,
+    stoppedStationName: null,
+  });
+  const [trainStationFocus, setTrainStationFocus] = useState<string | null>(null);
+  const [skiState, setSkiState] = useState<SkiHudState>({
+    active: false,
+    airborne: false,
+    speedKmh: 0,
+    altitudeM: 0,
+    activeTricks: [],
+    nearChairlift: false,
+    lastResultText: null,
   });
   const [activeNpc, setActiveNpc] = useState<{ npc: NpcAgentState; lineIndex: number; tipGranted: number | null } | null>(
     null,
@@ -383,6 +403,22 @@ export default function App() {
         onOpenGarageRequest: handleOpenGarage,
         onDrivingStateChange: setDrivingState,
         onFlyingStateChange: setFlyingState,
+        onTrainStateChange: setTrainState,
+        onOpenTrainModalRequest: (stationId) => {
+          setTrainStationFocus(stationId);
+          setOverlayPanel('train');
+        },
+        onSkiStateChange: setSkiState,
+        onSkiBonus: (bonbons, summary) => {
+          setCandies((prev) => prev + bonbons);
+          setLastDelta({ amount: bonbons, key: Date.now() });
+          setConfettiKey((k) => k + 1);
+          setProgression((prev) => ({
+            ...prev,
+            totalWon: prev.totalWon + bonbons,
+          }));
+          showToast(summary);
+        },
         onPickupCollected: handlePickupCollected,
         onMovementHudUpdate: setMovementHud,
         onRoomChange: handleRoomChange,
@@ -408,6 +444,9 @@ export default function App() {
         teleport: (zoneId: string) => engineRef.current?.teleportToZone(zoneId),
         boardLoaner: () => engineRef.current?.boardRaceLoaner(),
         boardAircraft: (kind: AircraftKind) => engineRef.current?.boardAircraft(kind),
+        boardTrain: () => engineRef.current?.boardTrain(),
+        travelStation: (stationId: string) => engineRef.current?.travelToTrainStation(stationId),
+        warpSkiSummit: () => engineRef.current?.warpToSkiSummit(),
         placeCar: (x: number, z: number) => engineRef.current?.debugPlaceCar(x, z),
         warp: (x: number, z: number) => engineRef.current?.debugPlacePlayer(x, z),
         startRace: () => engineRef.current?.startRaceCountdown(),
@@ -422,7 +461,7 @@ export default function App() {
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished]);
+  }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished, showToast]);
 
 
 
@@ -727,6 +766,8 @@ export default function App() {
             nearGarage={nearGarage}
             drivingState={drivingState}
             flyingState={flyingState}
+            trainState={trainState}
+            skiState={skiState}
             minimapSnapshot={minimapSnapshot}
             modalOpen={anyModalOpen}
             muted={muted}
@@ -746,6 +787,18 @@ export default function App() {
             onToggleCar={() => engineRef.current?.toggleBoardOrExitCar()}
             onBoardAircraft={(kind) => engineRef.current?.boardAircraft(kind)}
             onExitAircraft={() => engineRef.current?.exitAircraft(false)}
+            onOpenTrainModal={(stationId) => {
+              setTrainStationFocus(stationId);
+              setOverlayPanel('train');
+            }}
+            onBoardTrain={() => {
+              if (engineRef.current?.boardTrain()) {
+                showToast('À bord du Candy Express !');
+              }
+            }}
+            onExitTrain={() => engineRef.current?.exitTrain(false)}
+            onWarpSkiSummit={() => engineRef.current?.warpToSkiSummit()}
+            onSkiTouchControls={(opts) => engineRef.current?.setSkiTouchControls(opts)}
             onBoostToggle={(held) => engineRef.current?.setBoostHeld(held)}
             onFlightVertical={(val) => engineRef.current?.setFlightVertical(val)}
             onOpenBooth={openBooth}
@@ -819,6 +872,28 @@ export default function App() {
           balance={candies}
           perkLevels={progression.ownedPerks}
           onBuy={handleBuyShopItem}
+          onClose={() => setOverlayPanel('none')}
+        />
+      )}
+
+      {screenState === 'playing' && overlayPanel === 'train' && (
+        <TrainModal
+          currentStationId={trainStationFocus ?? trainState.nearStationId}
+          isRidingTrain={trainState.isRiding}
+          nearTrain={trainState.nearTrain}
+          stoppedStationName={trainState.stoppedStationName}
+          onTravelToStation={(stationId) => {
+            if (engineRef.current?.travelToTrainStation(stationId)) {
+              setOverlayPanel('none');
+              showToast('Arrivée en gare du Candy Express !');
+            }
+          }}
+          onBoardTrain={() => {
+            if (engineRef.current?.boardTrain()) {
+              setOverlayPanel('none');
+              showToast('À bord du Candy Express !');
+            }
+          }}
           onClose={() => setOverlayPanel('none')}
         />
       )}

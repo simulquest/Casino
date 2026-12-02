@@ -333,6 +333,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   Aller
                 </button>
               </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 sm:col-span-2 ${
+                  currentRoom.includes('Mont Bonbon') || currentRoom.includes('Ski')
+                    ? 'bg-[#0b2f4a] border-cyan-300'
+                    : 'bg-[#091c2e] border-cyan-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-cyan-200 truncate">
+                    Mont Bonbon · Sommet de Ski & Tremplins
+                  </div>
+                  <div className="text-[11px] text-cyan-200/75 truncate">
+                    Descente, Slalom, Télésiège & Figures aériennes à bonbons
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-ski-summit"
+                  onClick={() => onTeleport('ski-summit')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-cyan-300 text-slate-950 hover:bg-cyan-200 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Skier
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -39,6 +39,16 @@ import {
 } from './config';
 
 import {
+  SKI_CONNECTOR_ZONE,
+  SKI_SLOPE_BOUNDS,
+  SKI_STATIC_OBSTACLES,
+  SKI_WALKABLE_ZONES,
+  isInSkiRegion,
+  isOnSkiRun,
+} from './skiPhysics';
+import { TRAIN_STATIONS } from './trainSystem';
+
+import {
   ARCHITECTURAL_SLAB_BLOCKERS,
   CameraBlocker,
   inferArchitecturalBlockHeight,
@@ -53,6 +63,7 @@ export const ALL_WALKABLE_ZONES: WalkableZone[] = [
   ...MEZZANINE_WALKABLE_ZONES,
   CIRCUIT_ZONE,
   ...AIRPORT_WALKABLE_ZONES,
+  ...SKI_WALKABLE_ZONES,
 ];
 export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
   ...STATIC_OBSTACLES,
@@ -60,6 +71,14 @@ export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
   ...MEZZANINE_OBSTACLES,
   ...CIRCUIT_OBSTACLES,
   ...AIRPORT_OBSTACLES,
+  ...SKI_STATIC_OBSTACLES,
+  ...TRAIN_STATIONS.map((st) => ({
+    id: st.id,
+    x: st.x,
+    z: st.z,
+    halfW: Math.abs(Math.sin(st.facingYaw)) > 0.5 ? 0.9 : 2.1,
+    halfD: Math.abs(Math.sin(st.facingYaw)) > 0.5 ? 2.1 : 0.9,
+  })),
 ];
 
 /**
@@ -263,6 +282,16 @@ export function isNearGarage(pos: Vec2XZ): boolean {
  * for current XZ coordinates.
  */
 export function getRoomLabelAt(pos: Vec2XZ): string {
+  // Zone Alpin & Piste du Mont Bonbon
+  if (isInSkiRegion(pos.x, pos.z)) {
+    if (isOnSkiRun(pos.x, pos.z)) {
+      if (pos.z <= SKI_SLOPE_BOUNDS.summitEndZ + 2) return 'Sommet Mont Bonbon · Départ Ski';
+      if (pos.z >= SKI_SLOPE_BOUNDS.baseStartZ - 2) return 'Base Mont Bonbon · Télésiège';
+      return 'Piste de Ski · Mont Bonbon';
+    }
+    if (pos.x <= SKI_CONNECTOR_ZONE.maxX) return 'Sentier du Mont Bonbon';
+  }
+
   // Exterior Candy City, Airport & Circuit districts
   if (isOutdoorCityCoord(pos.x, pos.z)) {
     if (isInAirportRegion(pos.x, pos.z)) {

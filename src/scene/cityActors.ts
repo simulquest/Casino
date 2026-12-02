@@ -13,7 +13,12 @@ export interface CityActorsSystem {
   group: THREE.Group;
   cars: CityCarState[];
   pedestrians: CityPedestrianState[];
-  update: (dt: number, elapsed: number, playerPos?: { x: number; z: number }) => void;
+  update: (
+    dt: number,
+    elapsed: number,
+    playerPos?: { x: number; z: number },
+    trainBodies?: Array<{ x: number; z: number }>,
+  ) => void;
   dispose: () => void;
 }
 
@@ -419,8 +424,13 @@ export function buildCityActors(): CityActorsSystem {
     group,
     cars,
     pedestrians,
-    update(dt: number, elapsed: number, playerPos?: { x: number; z: number }) {
-      stepCityCars(cars, dt, playerPos);
+    update(
+      dt: number,
+      elapsed: number,
+      playerPos?: { x: number; z: number },
+      trainBodies?: Array<{ x: number; z: number }>,
+    ) {
+      stepCityCars(cars, dt, playerPos, Math.random, trainBodies);
       for (let i = 0; i < carVisuals.length; i++) {
         const cv = carVisuals[i];
         cv.root.position.set(cv.state.x, 0.02, cv.state.z);
@@ -435,10 +445,16 @@ export function buildCityActors(): CityActorsSystem {
         const pv = pedVisuals[i];
         const st = pv.state;
         const onRoad =
+          Math.abs(st.z - 16) < 5.2 ||
           Math.abs(st.z - 56) < 5.2 ||
           Math.abs(st.z - 100) < 5.2 ||
+          Math.abs(st.z - 148) < 5.2 ||
+          Math.abs(st.x + 126) < 5.2 ||
+          Math.abs(st.x + 96) < 5.2 ||
+          Math.abs(st.x + 66) < 5.2 ||
           Math.abs(st.x + 36) < 5.2 ||
-          Math.abs(st.x - 36) < 5.2;
+          Math.abs(st.x - 36) < 5.2 ||
+          Math.abs(st.x - 66) < 5.2;
         const baseGroundY = onRoad ? 0.04 : 0.08;
         const walking = st.pauseTimer <= 0;
         const swing = walking ? Math.sin(st.walkPhase) * 0.52 : 0;

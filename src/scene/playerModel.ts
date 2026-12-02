@@ -8,6 +8,7 @@ export interface PlayerRig {
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
   updateAnimation: (dt: number, speedRatio: number, distanceDelta: number, elapsed: number) => void;
+  setSkisEquipped: (equipped: boolean) => void;
   setOutfit: (suitHex: number, accentHex: number, hatHex: number) => void;
   dispose: () => void;
 }
@@ -149,21 +150,44 @@ export function buildPlayerModel(): PlayerRig {
   hatGem.position.set(0.16, 1.73, 0.21);
   bodyPivot.add(hatGem);
 
+  // Skis alpins Candy & bâtons (affichés dans la zone Mont Bonbon)
+  const skisGroup = new THREE.Group();
+  const skiBoardGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.05, 1.55));
+  const skiTipGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.05, 0.24));
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 6));
+  for (const sx of [-0.15, 0.15]) {
+    const ski = new THREE.Mesh(skiBoardGeo, candyRedMat);
+    ski.position.set(sx, 0.03, 0.05);
+    skisGroup.add(ski);
+    const tip = new THREE.Mesh(skiTipGeo, goldMat);
+    tip.position.set(sx, 0.08, 0.86);
+    tip.rotation.x = -0.45;
+    skisGroup.add(tip);
+  }
+  for (const px of [-0.44, 0.44]) {
+    const pole = new THREE.Mesh(poleGeo, goldMat);
+    pole.position.set(px, 0.48, -0.05);
+    pole.rotation.x = 0.22;
+    skisGroup.add(pole);
+  }
+  skisGroup.visible = false;
+  bodyPivot.add(skisGroup);
+
   let walkPhase = 0;
 
   const updateAnimation = (dt: number, speedRatio: number, distanceDelta: number, elapsed: number): void => {
     // Sync gait phase strictly to distance traveled so feet never skate
     walkPhase += distanceDelta * 4.4;
 
-    const swing = Math.sin(walkPhase) * 0.65 * speedRatio;
+    const swing = skisGroup.visible ? 0 : Math.sin(walkPhase) * 0.65 * speedRatio;
     leftLeg.rotation.x = swing;
     rightLeg.rotation.x = -swing;
-    leftArm.rotation.x = -swing * 0.85;
-    rightArm.rotation.x = swing * 0.85;
+    leftArm.rotation.x = skisGroup.visible ? -0.45 : -swing * 0.85;
+    rightArm.rotation.x = skisGroup.visible ? -0.45 : swing * 0.85;
 
     // Subtle idle breathing vs crisp walk bounce
     const idleBob = Math.sin(elapsed * 2.6) * 0.025 * (1 - speedRatio);
-    const walkBob = Math.abs(Math.sin(walkPhase)) * 0.075 * speedRatio;
+    const walkBob = skisGroup.visible ? 0 : Math.abs(Math.sin(walkPhase)) * 0.075 * speedRatio;
     bodyPivot.position.y = idleBob + walkBob;
 
     // Gentle squash-and-stretch
@@ -173,6 +197,10 @@ export function buildPlayerModel(): PlayerRig {
     bodyPivot.scale.y = THREE.MathUtils.lerp(bodyPivot.scale.y, targetScaleY, damp);
     bodyPivot.scale.x = THREE.MathUtils.lerp(bodyPivot.scale.x, targetScaleXZ, damp);
     bodyPivot.scale.z = bodyPivot.scale.x;
+  };
+
+  const setSkisEquipped = (equipped: boolean): void => {
+    skisGroup.visible = equipped;
   };
 
   const setOutfit = (suitHex: number, accentHex: number, hatHex: number): void => {
@@ -196,6 +224,7 @@ export function buildPlayerModel(): PlayerRig {
     leftLeg,
     rightLeg,
     updateAnimation,
+    setSkisEquipped,
     setOutfit,
     dispose,
   };

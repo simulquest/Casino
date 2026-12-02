@@ -23,7 +23,7 @@ export function isArchitecturalCameraBlockerId(id: string): boolean {
   if (id.startsWith('mezz-wall-') || id.startsWith('mezz-divider')) return true;
   if (id.startsWith('pav-wall-') || id === 'circ-grandstand') return true;
   if (id.startsWith('garage-wall-') || id.startsWith('ext-casino-wing-')) return true;
-  if (id === 'air-tower' || id === 'air-hangar') return true;
+  if (id === 'air-tower' || id === 'air-hangar' || id === 'ski-lodge') return true;
   if (id.startsWith('bld-') || id.includes('-wall-')) return true;
   return false;
 }
@@ -36,6 +36,7 @@ export function inferArchitecturalBlockHeight(id: string): { y0: number; h: numb
   if (id.startsWith('garage-wall-')) return { y0: 0, h: 4.6 };
   if (id === 'air-tower') return { y0: 0, h: 15.5 };
   if (id === 'air-hangar') return { y0: 0, h: 7.6 };
+  if (id === 'ski-lodge') return { y0: 0, h: 6.2 };
   if (id.includes('-wall-')) return { y0: 0, h: 4.3 };
   if (id.startsWith('bld-')) return { y0: 0, h: 9.6 };
   return { y0: 0, h: WALL_HEIGHT + 0.4 };
@@ -192,6 +193,7 @@ export function getCameraCeilingAt(
     ) {
       return 3.65; // Pavillon des Paris
     }
+    if (px < -144 || camX < -144) return 68.0;
     return 44.0;
   }
 
@@ -373,12 +375,16 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
   let camY = fy + ny * rig.currentArmDist;
   let camZ = fz + nz * rig.currentArmDist;
 
-  // Garde-fous doux d'environnement extérieur (façade du casino, toit du garage, aérodrome, ville agrandie)
+  // Garde-fous doux d'environnement extérieur (façade du casino, toit du garage, aérodrome, montagne ski, ville agrandie)
   if (input.isFlying) {
-    camX = Math.max(-175, Math.min(182, camX));
+    camX = Math.max(-248, Math.min(182, camX));
     camZ = Math.max(-92, Math.min(218, camZ));
   } else if (isOutdoorCityCoord(px, pz)) {
-    if (px >= 71.0 && pz >= 42.0 && pz <= 188.0) {
+    if (px <= -144.5) {
+      // Zone Alpine Mont Bonbon & sentier d'accès ski
+      camX = Math.max(-246, Math.min(-134, camX));
+      camZ = Math.max(-54, Math.min(162, camZ));
+    } else if (px >= 71.0 && pz >= 42.0 && pz <= 188.0) {
       // Zone Aérodrome Candy Wing & raccordement Est
       camX = Math.max(58.0, Math.min(162.0, camX));
       camZ = Math.max(38.0, Math.min(196.0, camZ));

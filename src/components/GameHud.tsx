@@ -24,7 +24,7 @@ import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { getStreakBonusPct, getVipRank } from '../game/progression';
 import { AircraftKind } from '../game/vehiclePhysics';
-import { CircuitNearState, DrivingHudState, FlyingHudState, MovementHudState, RaceHudState } from '../scene/CasinoEngine';
+import { CircuitNearState, DrivingHudState, FlyingHudState, MovementHudState, RaceHudState, SkiHudState, TrainHudState } from '../scene/CasinoEngine';
 import { ShopConfig } from '../game/shop';
 import { CandyCoinIcon } from './CandyIcons';
 import { Minimap } from './Minimap';
@@ -47,6 +47,8 @@ interface GameHudProps {
   nearGarage: boolean;
   drivingState: DrivingHudState;
   flyingState: FlyingHudState;
+  trainState: TrainHudState;
+  skiState: SkiHudState;
   minimapSnapshot: MinimapSnapshot;
   modalOpen: boolean;
   muted: boolean;
@@ -63,6 +65,11 @@ interface GameHudProps {
   onToggleCar: () => void;
   onBoardAircraft: (kind: AircraftKind) => void;
   onExitAircraft: () => void;
+  onOpenTrainModal: (stationId: string | null) => void;
+  onBoardTrain: () => void;
+  onExitTrain: () => void;
+  onWarpSkiSummit: () => void;
+  onSkiTouchControls: (opts: { grab?: boolean; flip?: number; spin?: number; jump?: boolean }) => void;
   onBoostToggle: (held: boolean) => void;
   onFlightVertical: (val: number) => void;
   onOpenBooth: (booth: BoothConfig) => void;
@@ -93,6 +100,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   nearGarage,
   drivingState,
   flyingState,
+  trainState,
+  skiState,
   minimapSnapshot,
   modalOpen,
   muted,
@@ -109,6 +118,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleCar,
   onBoardAircraft,
   onExitAircraft,
+  onOpenTrainModal,
+  onBoardTrain,
+  onExitTrain,
+  onWarpSkiSummit,
+  onSkiTouchControls,
   onBoostToggle,
   onFlightVertical,
   onOpenBooth,
@@ -192,8 +206,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             </span>
           </div>
 
-          {/* Sprint Stamina Bar (uniquement à pied pour alléger le HUD en véhicule) */}
-          {!drivingState.isDriving && !flyingState.isFlying && (
+          {/* Sprint Stamina Bar (uniquement à pied pour alléger le HUD en véhicule/ski) */}
+          {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !skiState.active && (
             <div
               className="w-44 px-2.5 py-1 rounded-lg flex items-center gap-2"
               style={{
@@ -793,7 +807,97 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !flyingState.nearAircraftKind && !drivingState.nearParkedCar && nearestNpc && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && !circuitNear.nearLoaner && !drivingState.nearParkedCar && trainState.nearStationId && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="train-station-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenTrainModal(trainState.nearStationId);
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(28, 10, 16, 0.95)',
+              border: '2px solid #fbbf24',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-400 text-[#24060d] font-extrabold text-sm shadow">
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-amber-200">
+                Appuyez sur [E] · {trainState.nearStationName}
+              </span>
+              <span className="block text-[11px] sm:text-xs text-rose-200 font-semibold">
+                Réseau Candy Express · Choisir une gare
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !drivingState.nearParkedCar && trainState.nearTrain && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="board-train-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onBoardTrain();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(14, 34, 52, 0.95)',
+              border: '2px solid #38bdf8',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-sky-400 text-slate-950 font-extrabold text-sm shadow">
+              F
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-sky-200">
+                Appuyez sur [F] · Monter dans le Train
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                Candy Express panoramique
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && !trainState.nearStationId && skiState.nearChairlift && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="chairlift-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onWarpSkiSummit();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(10, 30, 48, 0.95)',
+              border: '2px solid #67e8f9',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-cyan-300 text-slate-950 font-extrabold text-sm shadow">
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-cyan-200">
+                Appuyez sur [E] · Télésiège du Mont Bonbon
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                Monter au sommet pour skier
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !flyingState.isFlying && !trainState.isRiding && !nearestBooth && !nearestChest && !nearGarage && !flyingState.nearAircraftKind && !drivingState.nearParkedCar && !trainState.nearStationId && !skiState.nearChairlift && nearestNpc && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -946,10 +1050,152 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         )}
 
+        {/* Compact Train Passenger HUD */}
+        {trainState.isRiding && !modalOpen && (
+          <div
+            data-testid="train-hud"
+            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl max-w-[94vw]"
+            style={{
+              background: 'rgba(26, 9, 16, 0.95)',
+              border: '2px solid rgba(251, 191, 36, 0.78)',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <div className="leading-tight min-w-[120px]">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                À bord du Candy Express
+              </span>
+              <span className="block text-xs sm:text-sm font-extrabold text-rose-100">
+                {trainState.stoppedStationName ? `Arrêt : ${trainState.stoppedStationName}` : 'En circulation dans Candy City'}
+              </span>
+            </div>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="btn-train-stations"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenTrainModal(null);
+              }}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-400 text-[#24060d] hover:bg-amber-300 cursor-pointer shrink-0"
+            >
+              Gares [E]
+            </button>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="btn-exit-train"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onExitTrain();
+              }}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer shrink-0"
+            >
+              Descendre [F]
+            </button>
+          </div>
+        )}
+
+        {/* Compact Ski Slope & Tricks HUD */}
+        {skiState.active && !trainState.isRiding && !modalOpen && (
+          <div
+            data-testid="ski-hud"
+            className="pointer-events-auto flex flex-col items-center gap-1.5 max-w-[94vw]"
+          >
+            {(skiState.activeTricks.length > 0 || skiState.lastResultText) && (
+              <div
+                data-testid={skiState.activeTricks.length > 0 ? 'ski-active-tricks' : 'ski-last-result'}
+                className="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold shadow-lg border"
+                style={{
+                  background: skiState.activeTricks.length > 0 ? 'rgba(14, 52, 82, 0.96)' : 'rgba(6, 52, 34, 0.95)',
+                  borderColor: skiState.activeTricks.length > 0 ? '#38bdf8' : '#34d399',
+                  color: skiState.activeTricks.length > 0 ? '#fde047' : '#a7f3d0',
+                }}
+              >
+                {skiState.activeTricks.length > 0
+                  ? `Figure en vol : ${skiState.activeTricks.join(' + ')}`
+                  : skiState.lastResultText}
+              </div>
+            )}
+            <div
+              className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl"
+              style={{
+                background: 'rgba(10, 26, 44, 0.94)',
+                border: skiState.airborne ? '2px solid #38bdf8' : '2px solid rgba(103, 232, 249, 0.6)',
+                boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+              }}
+            >
+              <div className="leading-tight">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                  Mont Bonbon · Ski {skiState.airborne ? '· En vol !' : ''}
+                </span>
+                <div className="flex items-baseline gap-2 text-xs sm:text-sm font-extrabold tabular-nums">
+                  <span data-testid="ski-speed" className="text-amber-300">{skiState.speedKmh} km/h</span>
+                  <span className="text-cyan-200">Alt {skiState.altitudeM}m</span>
+                </div>
+              </div>
+              <span className="hidden md:inline text-[10px] text-sky-200/85 font-semibold max-w-[200px]">
+                Air : W/S Flip · A/D 360° · Espace Grab
+              </span>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-ski-summit"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onWarpSkiSummit();
+                }}
+                className="px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-cyan-300 text-slate-950 hover:bg-cyan-200 cursor-pointer shrink-0"
+              >
+                Sommet [R]
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Bottom-Right Contextual Action Controls (Compact & Mobile-Friendly) */}
         {!modalOpen && (
           <div className="sm:absolute sm:right-0 sm:bottom-4 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-            {flyingState.isFlying ? (
+            {skiState.active ? (
+              <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-ski-flip"
+                  onPointerDown={() => onSkiTouchControls({ flip: -1 })}
+                  onPointerUp={() => onSkiTouchControls({ flip: 0 })}
+                  onPointerLeave={() => onSkiTouchControls({ flip: 0 })}
+                  onPointerCancel={() => onSkiTouchControls({ flip: 0 })}
+                  className="px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold bg-[#0c233a]/92 text-cyan-200 border border-cyan-400/55 cursor-pointer select-none"
+                >
+                  Backflip
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-ski-grab"
+                  onPointerDown={() => onSkiTouchControls({ jump: true, grab: true })}
+                  onPointerUp={() => onSkiTouchControls({ grab: false })}
+                  onPointerLeave={() => onSkiTouchControls({ grab: false })}
+                  onPointerCancel={() => onSkiTouchControls({ grab: false })}
+                  className="px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold bg-amber-400 text-[#24060d] border border-amber-200 cursor-pointer select-none"
+                >
+                  Saut / Grab
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-ski-spin"
+                  onPointerDown={() => onSkiTouchControls({ spin: 1 })}
+                  onPointerUp={() => onSkiTouchControls({ spin: 0 })}
+                  onPointerLeave={() => onSkiTouchControls({ spin: 0 })}
+                  onPointerCancel={() => onSkiTouchControls({ spin: 0 })}
+                  className="px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold bg-[#0c233a]/92 text-amber-300 border border-amber-400/55 cursor-pointer select-none"
+                >
+                  360°
+                </button>
+              </>
+            ) : flyingState.isFlying ? (
               <>
                 <button
                   type="button"
@@ -1017,7 +1263,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <Flame className="w-4 h-4" />
                 Boost Nitro [Maj]
               </button>
-            ) : (
+            ) : trainState.isRiding ? null : (
               <>
                 <button
                   type="button"

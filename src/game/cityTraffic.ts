@@ -165,6 +165,7 @@ export function stepCityCars(
   dt: number,
   playerPos?: { x: number; z: number },
   randFn = Math.random,
+  trainBodies?: Array<{ x: number; z: number }>,
 ): void {
   for (let i = 0; i < cars.length; i++) {
     const car = cars[i];
@@ -193,6 +194,20 @@ export function stepCityCars(
       const pLat = pdx * rightX + pdz * rightZ;
       if (pFwd > 0.3 && pFwd < 4.6 && Math.abs(pLat) < 1.65) {
         blockedByPlayer = true;
+      }
+    }
+
+    if (!blockedByPlayer && trainBodies) {
+      for (let t = 0; t < trainBodies.length; t++) {
+        const tb = trainBodies[t];
+        const tdx = tb.x - car.x;
+        const tdz = tb.z - car.z;
+        const tFwd = tdx * fwdX + tdz * fwdZ;
+        const tLat = tdx * rightX + tdz * rightZ;
+        if (tFwd > 0 && tFwd < 8.0 && Math.abs(tLat) < 3.4) {
+          blockedByPlayer = true;
+          break;
+        }
       }
     }
 

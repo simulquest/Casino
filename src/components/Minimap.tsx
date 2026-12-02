@@ -19,9 +19,10 @@ import { BOOTHS } from '../game/config';
 import { MEZZANINE_WALKABLE_ZONES } from '../game/mezzanineLayout';
 import { BET_PAVILION, GRANDSTAND, TRACK_POINTS, isInCircuitRegion } from '../game/raceLayout';
 import {
+  MEZZANINE_MAP_BOUNDS,
   AIRPORT_MAP_BOUNDS,
   CIRCUIT_MAP_BOUNDS,
-  MEZZANINE_MAP_BOUNDS,
+  SKI_MAP_BOUNDS,
   MinimapSnapshot,
   boundsToMinimapRect,
   boundsToWorldToMinimap,
@@ -29,6 +30,16 @@ import {
   getMinimapRects,
   worldToMinimap,
 } from '../game/minimap';
+import { TRAIN_STATIONS, TRAIN_WAYPOINTS } from '../game/trainSystem';
+import {
+  SKI_CONNECTOR_ZONE,
+  SKI_LIFT_BOTTOM,
+  SKI_LIFT_TOP,
+  SKI_RAMPS,
+  SKI_SLALOM_GATES,
+  SKI_SLOPE_BOUNDS,
+  isInSkiRegion,
+} from '../game/skiPhysics';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
@@ -40,14 +51,15 @@ const MAP_HEIGHT = 172;
 const MAP_PAD = 8;
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
-  const mode: 'airport' | 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
+  const mode: 'ski' | 'airport' | 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
+    if (isInSkiRegion(snapshot.playerX, snapshot.playerZ)) return 'ski';
     if (isInAirportRegion(snapshot.playerX, snapshot.playerZ)) return 'airport';
     if (isInCircuitRegion(snapshot.playerX, snapshot.playerZ)) return 'circuit';
     if (snapshot.playerX > 39.4 && snapshot.playerZ <= 37) return 'mezzanine';
     if (isOutdoorCityCoord(snapshot.playerX, snapshot.playerZ)) return 'city';
     return 'palace';
   })();
-  const isOutdoors = mode === 'city' || mode === 'circuit' || mode === 'airport';
+  const isOutdoors = mode === 'city' || mode === 'circuit' || mode === 'airport' || mode === 'ski';
 
   const rects = useMemo(() => getMinimapRects(MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const boothPoints = useMemo(
@@ -108,6 +120,22 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const fountainPt = useMemo(() => cityWorldToMinimap(0, 78, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const marketTreePt = useMemo(() => cityWorldToMinimap(-111, 78, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const indoorExitPt = useMemo(() => worldToMinimap(0, 37, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
+  const trainTrackPolygon = useMemo(
+    () =>
+      TRAIN_WAYPOINTS.map((p) => {
+        const pt = cityWorldToMinimap(p.x, p.z, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+        return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+      }).join(' '),
+    [],
+  );
+  const trainStationPts = useMemo(
+    () =>
+      TRAIN_STATIONS.map((s) => ({
+        id: s.id,
+        pt: cityWorldToMinimap(s.x, s.z, MAP_WIDTH, MAP_HEIGHT, MAP_PAD),
+      })),
+    [],
+  );
 
   // --- Données du Circuit Vitesse Bonbon ---
   const circuitTrackPolygon = useMemo(
@@ -233,7 +261,41 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const airportTowerPt = useMemo(() => airportProject(CONTROL_TOWER.x, CONTROL_TOWER.z), []);
   const airportHelipadPt = useMemo(() => airportProject(HELIPAD_SPOT.x, HELIPAD_SPOT.z), []);
 
+  const skiProject = (x: number, z: number) =>
+    boundsToWorldToMinimap(x, z, SKI_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+  const skiSlopeRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        SKI_SLOPE_BOUNDS.minX,
+        SKI_SLOPE_BOUNDS.minZ,
+        SKI_SLOPE_BOUNDS.maxX,
+        SKI_SLOPE_BOUNDS.maxZ,
+        SKI_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const skiConnectorRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        SKI_CONNECTOR_ZONE.minX,
+        SKI_CONNECTOR_ZONE.minZ,
+        SKI_CONNECTOR_ZONE.maxX,
+        SKI_CONNECTOR_ZONE.maxZ,
+        SKI_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const skiLiftBotPt = useMemo(() => skiProject(SKI_LIFT_BOTTOM.x, SKI_LIFT_BOTTOM.z), []);
+  const skiLiftTopPt = useMemo(() => skiProject(SKI_LIFT_TOP.x, SKI_LIFT_TOP.z), []);
+
   const playerPt = (() => {
+    if (mode === 'ski') return skiProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'airport') return airportProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'circuit') return circuitProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'mezzanine') return mezzProject(snapshot.playerX, snapshot.playerZ);
@@ -245,15 +307,17 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const deg = (snapshot.playerYaw * 180) / Math.PI;
 
   const modeLabel =
-    mode === 'airport'
-      ? 'Aérodrome'
-      : mode === 'circuit'
-        ? 'Circuit'
-        : mode === 'mezzanine'
-          ? 'Étage'
-          : isOutdoors
-            ? 'Candy City'
-            : '10 Salons';
+    mode === 'ski'
+      ? 'Mont Bonbon'
+      : mode === 'airport'
+        ? 'Aérodrome'
+        : mode === 'circuit'
+          ? 'Circuit'
+          : mode === 'mezzanine'
+            ? 'Étage'
+            : isOutdoors
+              ? 'Candy City'
+              : '10 Salons';
 
   return (
     <button
@@ -282,8 +346,42 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         width={MAP_WIDTH}
         height={MAP_HEIGHT}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-        className={`block rounded-lg ${mode === 'airport' ? 'bg-[#0e202b]' : mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
+        className={`block rounded-lg ${mode === 'ski' ? 'bg-[#0f243b]' : mode === 'airport' ? 'bg-[#0e202b]' : mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
       >
+        {mode === 'ski' && (
+          <>
+            <rect x={skiConnectorRect.x} y={skiConnectorRect.y} width={skiConnectorRect.w} height={skiConnectorRect.h} fill="#334155" />
+            <rect x={skiSlopeRect.x} y={skiSlopeRect.y} width={skiSlopeRect.w} height={skiSlopeRect.h} rx={3} fill="#e2e8f0" fillOpacity={0.22} stroke="#bae6fd" strokeWidth={1} />
+            <line
+              x1={skiLiftBotPt.x}
+              y1={skiLiftBotPt.y}
+              x2={skiLiftTopPt.x}
+              y2={skiLiftTopPt.y}
+              stroke="#fbbf24"
+              strokeWidth={1.3}
+              strokeDasharray="3 2"
+            />
+            <circle cx={skiLiftBotPt.x} cy={skiLiftBotPt.y} r={3.5} fill="#fbbf24" />
+            <circle cx={skiLiftTopPt.x} cy={skiLiftTopPt.y} r={3.5} fill="#38bdf8" />
+            {SKI_RAMPS.map((r) => {
+              const rect = boundsToMinimapRect(
+                r.x - r.halfW,
+                r.zStart,
+                r.x + r.halfW,
+                r.zEnd,
+                SKI_MAP_BOUNDS,
+                MAP_WIDTH,
+                MAP_HEIGHT,
+                MAP_PAD,
+              );
+              return <rect key={r.id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={1} fill="#38bdf8" stroke="#facc15" strokeWidth={0.8} />;
+            })}
+            {SKI_SLALOM_GATES.map((g) => {
+              const pt = skiProject(g.x, g.z);
+              return <circle key={g.id} cx={pt.x} cy={pt.y} r={2.2} fill={g.color === 'red' ? '#f43f5e' : '#38bdf8'} />;
+            })}
+          </>
+        )}
         {mode === 'airport' && (
           <>
             <rect x={airportConnector.x} y={airportConnector.y} width={airportConnector.w} height={airportConnector.h} fill="#262c3d" />
@@ -451,6 +549,43 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
             {/* Place Royale Fountain & Marché de Noël Grand Tree */}
             <circle cx={fountainPt.x} cy={fountainPt.y} r={3.0} fill="#38bdf8" stroke="#fde047" strokeWidth={0.9} />
             <circle cx={marketTreePt.x} cy={marketTreePt.y} r={2.8} fill="#15803d" stroke="#fde047" strokeWidth={0.9} />
+            {/* Candy Express Rail Loop & 5 Stations */}
+            <polygon
+              data-testid="minimap-train-track"
+              points={trainTrackPolygon}
+              fill="none"
+              stroke="#fbbf24"
+              strokeOpacity={0.65}
+              strokeWidth={1.1}
+              strokeDasharray="2.5 2"
+            />
+            {trainStationPts.map((st) => (
+              <rect
+                key={st.id}
+                x={st.pt.x - 1.8}
+                y={st.pt.y - 1.8}
+                width={3.6}
+                height={3.6}
+                rx={0.7}
+                fill="#f43f5e"
+                stroke="#fde047"
+                strokeWidth={0.6}
+              />
+            ))}
+            {snapshot.trainPos && (() => {
+              const tp = cityWorldToMinimap(snapshot.trainPos.x, snapshot.trainPos.z, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+              return (
+                <circle
+                  data-testid="minimap-train"
+                  cx={tp.x}
+                  cy={tp.y}
+                  r={3.2}
+                  fill="#f43f5e"
+                  stroke="#ffffff"
+                  strokeWidth={1.0}
+                />
+              );
+            })()}
             {/* Moving Traffic Dots */}
             {snapshot.cityCars?.map((car, idx) => {
               const pt = cityWorldToMinimap(car.x, car.z, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);

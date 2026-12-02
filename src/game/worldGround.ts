@@ -8,6 +8,7 @@ import {
 } from './cityLayout';
 import { getMezzanineGroundY } from './mezzanineLayout';
 import { isInCircuitRegion, getCircuitGroundY } from './raceLayout';
+import { getSkiGroundY, isInSkiRegion } from './skiPhysics';
 
 /** Hauteur du plancher intérieur des bâtiments accessibles (dessus du socle). */
 export const INTERIOR_FLOOR_Y = 0.66;
@@ -35,11 +36,12 @@ function getInteriorGroundY(x: number, z: number): number | null {
 /**
  * Hauteur du sol (Y) en fonction de la position XZ :
  * rez-de-chaussée du palais, ville, garage, intérieurs accessibles,
- * patinoire, étage mezzanine (rampe d'escalier incluse), circuit de course et aérodrome.
+ * patinoire, étage mezzanine (rampe d'escalier incluse), circuit, aérodrome et piste de ski.
  */
 export function getGroundYAt(x: number, z: number): number {
   const mezz = getMezzanineGroundY(x, z);
   if (mezz !== null) return mezz;
+  if (isInSkiRegion(x, z)) return getSkiGroundY(x, z);
   if (isInAirportRegion(x, z)) return getAirportGroundY(x, z);
   if (isInCircuitRegion(x, z)) return getCircuitGroundY(x, z);
   const interior = getInteriorGroundY(x, z);
