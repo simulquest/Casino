@@ -1,5 +1,5 @@
 import { MEZZANINE_DECK, MEZZANINE_FLOOR_Y, MEZZ_CORRIDOR, STAIRS, isInMezzanineRegion, isOnMezzanineDeck } from './mezzanineLayout';
-import { GARAGE_BOUNDS, isInsideInterior } from './cityLayout';
+import { GARAGE_BOUNDS, isInsideInterior, isOutdoorCityCoord } from './cityLayout';
 import { CORRIDOR_HEIGHT, WALL_HEIGHT } from './config';
 
 export interface CameraBlocker {
@@ -23,6 +23,7 @@ export function isArchitecturalCameraBlockerId(id: string): boolean {
   if (id.startsWith('mezz-wall-') || id.startsWith('mezz-divider')) return true;
   if (id.startsWith('pav-wall-') || id === 'circ-grandstand') return true;
   if (id.startsWith('garage-wall-') || id.startsWith('ext-casino-wing-')) return true;
+  if (id === 'air-tower' || id === 'air-hangar') return true;
   if (id.startsWith('bld-') || id.includes('-wall-')) return true;
   return false;
 }
@@ -33,6 +34,8 @@ export function inferArchitecturalBlockHeight(id: string): { y0: number; h: numb
   if (id.startsWith('pav-wall-')) return { y0: 0, h: 4.4 };
   if (id === 'circ-grandstand') return { y0: 0, h: 4.8 };
   if (id.startsWith('garage-wall-')) return { y0: 0, h: 4.6 };
+  if (id === 'air-tower') return { y0: 0, h: 15.5 };
+  if (id === 'air-hangar') return { y0: 0, h: 7.6 };
   if (id.includes('-wall-')) return { y0: 0, h: 4.3 };
   if (id.startsWith('bld-')) return { y0: 0, h: 9.6 };
   return { y0: 0, h: WALL_HEIGHT + 0.4 };
@@ -163,12 +166,22 @@ export function computeMaxUnobstructedT(
  * Hauteur maximale autorisée (plafond) à la position caméra (cx, cz).
  * Lisse entre galerie montante, escalier, mezzanine, intérieurs de ville et palais.
  */
-export function getCameraCeilingAt(px: number, pz: number, camX: number, camZ: number, groundY: number): number {
-  // Extérieur Candy City & Circuit
-  if (pz > 37.0 && camZ > 37.0) {
+export function getCameraCeilingAt(
+  px: number,
+  pz: number,
+  camX: number,
+  camZ: number,
+  groundY: number,
+  isFlying = false,
+): number {
+  if (isFlying) {
+    return 140.0;
+  }
+  // Extérieur Candy City, Aérodrome & Circuit
+  if (isOutdoorCityCoord(px, pz) && isOutdoorCityCoord(camX, camZ)) {
     const interior = isInsideInterior({ x: px, z: pz });
     if (interior) return 3.35;
-    if (px >= GARAGE_BOUNDS.minX - 0.6 && px <= GARAGE_BOUNDS.maxX + 0.6 && pz <= GARAGE_BOUNDS.maxZ + 0.4) {
+    if (px >= GARAGE_BOUNDS.minX - 0.6 && px <= GARAGE_BOUNDS.maxX + 0.6 && pz >= 37.5 && pz <= GARAGE_BOUNDS.maxZ + 0.4) {
       return 3.65;
     }
     if (
@@ -234,7 +247,7 @@ export function createCameraRigState(x = 0, groundY = 0, z = 0): CameraRigState 
     smoothedFocusY: groundY + 1.4,
     smoothedFocusZ: z,
     currentArmDist: 9.4,
-    indoorMix: z > 37 ? 1 : 0,
+    indoorMix: isOutdoorCityCoord(x, z) ? 1 : 0,
     camX: x,
     camY: groundY + 5.2,
     camZ: z + 7.2,
@@ -250,6 +263,7 @@ export interface StepCameraInput {
   cameraPitch: number;
   desiredDistance: number;
   isDriving: boolean;
+  isFlying?: boolean;
   isOutdoors: boolean;
   blockers: CameraBlocker[];
   dt: number;
@@ -280,8 +294,8 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
   const focusYLambda = 12.0;
   const envLambda = 5.0;
 
-  const targetIndoorMix = input.isOutdoors ? 1 : 0;
-  const targetFocusYOffset = input.isDriving ? 1.45 : 1.38;
+  const targetIndoorMix = input.isOutdoors || input.isFlying ? 1 : 0;
+  const targetFocusYOffset = input.isFlying ? 1.7 : input.isDriving ? 1.45 : 1.38;
 
   if (!rig.initialized) {
     rig.initialized = true;
@@ -325,24 +339,27 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
   const idealY = fy + ny * input.desiredDistance;
   const idealZ = fz + nz * input.desiredDistance;
 
-  // 1) Raycast continu contre murs pleins & dalles mezzanine/plafonds
-  const unobstructedT = computeMaxUnobstructedT(
-    fx,
-    fy,
-    fz,
-    idealX,
-    idealY,
-    idealZ,
-    input.blockers,
-    1.65,
-    0.36,
-  );
+  // 1) Raycast continu contre murs pleins & dalles mezzanine/plafonds (skip en vol libre haute altitude)
+  const isAirborne = Boolean(input.isFlying && groundY > 8.5);
+  const unobstructedT = isAirborne
+    ? 1
+    : computeMaxUnobstructedT(
+        fx,
+        fy,
+        fz,
+        idealX,
+        idealY,
+        idealZ,
+        input.blockers,
+        1.65,
+        0.36,
+      );
   let targetDist = Math.max(1.65, input.desiredDistance * unobstructedT);
 
   // 2) Pré-aperçu plafond : s'assure que le bras ne pousse pas dans un plafond bas (couloirs/escalier/intérieurs)
   const testX = fx + nx * targetDist;
   const testZ = fz + nz * targetDist;
-  const ceilingY = getCameraCeilingAt(px, pz, testX, testZ, rig.smoothedGroundY);
+  const ceilingY = getCameraCeilingAt(px, pz, testX, testZ, rig.smoothedGroundY, input.isFlying);
   if (ny > 0.05 && fy + ny * targetDist > ceilingY) {
     const maxDistBeforeCeil = Math.max(1.65, (ceilingY - fy) / ny);
     targetDist = Math.min(targetDist, maxDistBeforeCeil);
@@ -356,14 +373,21 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
   let camY = fy + ny * rig.currentArmDist;
   let camZ = fz + nz * rig.currentArmDist;
 
-  // Garde-fous doux d'environnement extérieur (façade du casino, toit du garage, limites monde)
-  if (pz > 37.0) {
-    if (pz > 122.8) {
+  // Garde-fous doux d'environnement extérieur (façade du casino, toit du garage, aérodrome, ville agrandie)
+  if (input.isFlying) {
+    camX = Math.max(-175, Math.min(182, camX));
+    camZ = Math.max(-92, Math.min(218, camZ));
+  } else if (isOutdoorCityCoord(px, pz)) {
+    if (px >= 71.0 && pz >= 42.0 && pz <= 188.0) {
+      // Zone Aérodrome Candy Wing & raccordement Est
+      camX = Math.max(58.0, Math.min(162.0, camX));
+      camZ = Math.max(38.0, Math.min(196.0, camZ));
+    } else if (pz > 122.8 && px >= -52.5 && px <= 52.5) {
       camX = Math.max(-51.4, Math.min(51.4, camX));
       camZ = Math.max(123.5, Math.min(187.4, camZ));
     } else {
-      camX = Math.max(-82, Math.min(82, camX));
-      camZ = Math.max(34, Math.min(132, camZ));
+      camX = Math.max(-158, Math.min(92, camX));
+      camZ = Math.max(-6, Math.min(180, camZ));
       if (pz > GARAGE_BOUNDS.maxZ + 0.2 && camX >= 45.0 && camX <= 63.0 && camZ >= 37.5 && camZ <= 49.5) {
         camZ = 49.5;
       }
@@ -372,6 +396,8 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
       } else if (pz > 38.5 && camZ < 38.4 && Math.abs(camX) < 43) {
         if (Math.abs(px) > 3.8) camZ = 38.4;
         else camX = Math.max(-3.4, Math.min(3.4, camX));
+      } else if (px < -44.2 && camX > -43.2 && camZ < 37.2) {
+        camX = -43.2;
       }
     }
   } else {
@@ -382,10 +408,12 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
 
   // Plancher et plafond final sur la position résolue
   const camSurfaceY = input.camGroundY(camX, camZ);
-  const floorClearance = isOnMezzanineDeck(px, pz)
-    ? MEZZANINE_FLOOR_Y + 0.75
-    : Math.max(rig.smoothedGroundY + 0.7, camSurfaceY + 0.65);
-  const finalCeiling = getCameraCeilingAt(px, pz, camX, camZ, rig.smoothedGroundY);
+  const floorClearance = input.isFlying
+    ? camSurfaceY + 1.1
+    : isOnMezzanineDeck(px, pz)
+      ? MEZZANINE_FLOOR_Y + 0.75
+      : Math.max(rig.smoothedGroundY + 0.7, camSurfaceY + 0.65);
+  const finalCeiling = getCameraCeilingAt(px, pz, camX, camZ, rig.smoothedGroundY, input.isFlying);
   camY = Math.max(floorClearance, Math.min(finalCeiling, camY));
 
   rig.camX = camX;

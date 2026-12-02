@@ -1,4 +1,4 @@
-import { CITY_BUILDINGS, GARAGE_BOUNDS } from './cityLayout';
+import { CITY_BUILDINGS, GARAGE_BOUNDS, buildingWorldFootprint } from './cityLayout';
 
 export interface RoadNode {
   id: string;
@@ -8,14 +8,32 @@ export interface RoadNode {
 }
 
 export const ROAD_NODES: RoadNode[] = [
-  { id: 'r-nw', x: -66, z: 56, neighbors: ['r-n1', 'r-sw'] },
+  // Row z = 16 (Boulevard de l'Étoile Polaire, NW & Far West)
+  { id: 'r-nw-far', x: -126, z: 16, neighbors: ['r-nw-mid', 'r-w-far-n'] },
+  { id: 'r-nw-mid', x: -96, z: 16, neighbors: ['r-nw-far', 'r-nw-east', 'r-w-mid-n'] },
+  { id: 'r-nw-east', x: -66, z: 16, neighbors: ['r-nw-mid', 'r-nw'] },
+
+  // Row z = 56 (Boulevard du Casino, spanning x = -126..+66)
+  { id: 'r-w-far-n', x: -126, z: 56, neighbors: ['r-nw-far', 'r-w-mid-n', 'r-w-far-s'] },
+  { id: 'r-w-mid-n', x: -96, z: 56, neighbors: ['r-nw-mid', 'r-w-far-n', 'r-nw', 'r-w-mid-s'] },
+  { id: 'r-nw', x: -66, z: 56, neighbors: ['r-nw-east', 'r-w-mid-n', 'r-n1', 'r-sw'] },
   { id: 'r-n1', x: -36, z: 56, neighbors: ['r-nw', 'r-n2', 'r-s1'] },
   { id: 'r-n2', x: 36, z: 56, neighbors: ['r-n1', 'r-ne', 'r-s2'] },
   { id: 'r-ne', x: 66, z: 56, neighbors: ['r-n2', 'r-se'] },
-  { id: 'r-sw', x: -66, z: 100, neighbors: ['r-nw', 'r-s1'] },
+
+  // Row z = 100 (Avenue des Confiseries, spanning x = -126..+66)
+  { id: 'r-w-far-s', x: -126, z: 100, neighbors: ['r-w-far-n', 'r-w-mid-s', 'r-sw-far'] },
+  { id: 'r-w-mid-s', x: -96, z: 100, neighbors: ['r-w-mid-n', 'r-w-far-s', 'r-sw', 'r-sw-mid'] },
+  { id: 'r-sw', x: -66, z: 100, neighbors: ['r-nw', 'r-w-mid-s', 'r-s1', 'r-sw-east'] },
   { id: 'r-s1', x: -36, z: 100, neighbors: ['r-sw', 'r-s2', 'r-n1'] },
   { id: 'r-s2', x: 36, z: 100, neighbors: ['r-s1', 'r-se', 'r-n2'] },
-  { id: 'r-se', x: 66, z: 100, neighbors: ['r-s2', 'r-ne'] },
+  { id: 'r-se', x: 66, z: 100, neighbors: ['r-s2', 'r-ne', 'r-se-end'] },
+
+  // Row z = 148 (Boulevard des Sapins SW + Promenade SE turnaround)
+  { id: 'r-sw-far', x: -126, z: 148, neighbors: ['r-w-far-s', 'r-sw-mid'] },
+  { id: 'r-sw-mid', x: -96, z: 148, neighbors: ['r-w-mid-s', 'r-sw-far', 'r-sw-east'] },
+  { id: 'r-sw-east', x: -66, z: 148, neighbors: ['r-sw', 'r-sw-mid'] },
+  { id: 'r-se-end', x: 66, z: 146, neighbors: ['r-se'] },
 ];
 
 const ROAD_NODE_MAP = new Map<string, RoadNode>(ROAD_NODES.map((n) => [n.id, n]));
@@ -45,7 +63,6 @@ function computeLanePoint(from: RoadNode, to: RoadNode): { x: number; z: number;
   const len = Math.hypot(vx, vz) || 1;
   const fx = vx / len;
   const fz = vz / len;
-  // Right-hand side perpendicular vector when facing (fx, fz): (-fz, fx)
   const rx = -fz;
   const rz = fx;
   return {
@@ -67,7 +84,6 @@ function pickNextRoadNode(
   const candidates = node.neighbors.filter((id) => id !== prevId);
   const pool = candidates.length > 0 ? candidates : node.neighbors;
 
-  // Prefer less-crowded outgoing edges so cars spread naturally across all boulevards
   let bestPool = pool;
   let minCount = Infinity;
   for (const candId of pool) {
@@ -109,6 +125,15 @@ const CAR_SEEDS: Array<{
   { id: 'car-08', style: 'van', colorHex: 0x8b5cf6, from: 'r-n1', to: 'r-s1', progress: 0.45, speed: 8.9 },
   { id: 'car-09', style: 'sedan', colorHex: 0x0ea5e9, from: 'r-s2', to: 'r-n2', progress: 0.5, speed: 9.4 },
   { id: 'car-10', style: 'coupe', colorHex: 0xec4899, from: 'r-n2', to: 'r-ne', progress: 0.45, speed: 10.2 },
+  // Expanded West / NW / SW / SE traffic
+  { id: 'car-11', style: 'taxi', colorHex: 0xfacc15, from: 'r-nw-far', to: 'r-nw-mid', progress: 0.4, speed: 9.8 },
+  { id: 'car-12', style: 'van', colorHex: 0x059669, from: 'r-nw-east', to: 'r-nw', progress: 0.45, speed: 9.0 },
+  { id: 'car-13', style: 'coupe', colorHex: 0xf43f5e, from: 'r-w-far-n', to: 'r-w-far-s', progress: 0.4, speed: 10.4 },
+  { id: 'car-14', style: 'sedan', colorHex: 0x38bdf8, from: 'r-w-mid-s', to: 'r-w-mid-n', progress: 0.35, speed: 9.4 },
+  { id: 'car-15', style: 'coupe', colorHex: 0xa855f7, from: 'r-sw-far', to: 'r-sw-mid', progress: 0.5, speed: 10.1 },
+  { id: 'car-16', style: 'sedan', colorHex: 0xe2e8f0, from: 'r-sw-east', to: 'r-sw', progress: 0.4, speed: 9.5 },
+  { id: 'car-17', style: 'van', colorHex: 0xf59e0b, from: 'r-se', to: 'r-se-end', progress: 0.45, speed: 8.7 },
+  { id: 'car-18', style: 'taxi', colorHex: 0xfbbf24, from: 'r-w-mid-n', to: 'r-w-far-n', progress: 0.5, speed: 9.7 },
 ];
 
 export function createInitialCars(): CityCarState[] {
@@ -161,7 +186,6 @@ export function stepCityCars(
     let blockedByCar = false;
     let leadCarSpeed = car.maxSpeed;
 
-    // 1. Brake politely if player is directly in our driving lane ahead
     if (playerPos) {
       const pdx = playerPos.x - car.x;
       const pdz = playerPos.z - car.z;
@@ -172,7 +196,6 @@ export function stepCityCars(
       }
     }
 
-    // 2. Lane headway check: only yield to cars directly ahead in our path, never create permanent intersection deadlocks
     if (!blockedByPlayer) {
       for (let j = 0; j < cars.length; j++) {
         if (i === j) continue;
@@ -186,7 +209,6 @@ export function stepCityCars(
           const otherFwdX = Math.sin(other.yaw);
           const otherFwdZ = Math.cos(other.yaw);
           const align = fwdX * otherFwdX + fwdZ * otherFwdZ;
-          // If same lane direction, follow smoothly; if crossing at intersection, yield only briefly unless lower-index car passes first
           if (align > 0.45) {
             if (oFwd < 4.4 || other.speed < 1.0) {
               blockedByCar = true;
@@ -200,7 +222,6 @@ export function stepCityCars(
       }
     }
 
-    // Deadlock breaker: if waiting behind another car for > 1.3s, smoothly creep forward to clear any intersection knot
     if (blockedByCar) {
       car.blockedTimer += dt;
       if (car.blockedTimer > 1.3) {
@@ -251,10 +272,10 @@ export const PEDESTRIAN_NODES: PedestrianNode[] = [
   { id: 'p-parvis-c', x: 0, z: 45, neighbors: ['p-parvis-w', 'p-parvis-e', 'p-xwalk-c-n'], pauseChance: 0.4 },
   { id: 'p-parvis-w', x: -12, z: 46, neighbors: ['p-parvis-c', 'p-blvd-n-w1', 'p-parvis-far-w'], pauseChance: 0.35 },
   { id: 'p-parvis-e', x: 12, z: 46, neighbors: ['p-parvis-c', 'p-blvd-n-e1', 'p-parvis-far-e'], pauseChance: 0.35 },
-  { id: 'p-parvis-far-w', x: -45, z: 49.5, neighbors: ['p-parvis-w', 'p-blvd-n-w2'], pauseChance: 0.45 },
+  { id: 'p-parvis-far-w', x: -45, z: 49.5, neighbors: ['p-parvis-w', 'p-blvd-n-w2', 'p-nw-park-s'], pauseChance: 0.45 },
   { id: 'p-parvis-far-e', x: 43.5, z: 49.5, neighbors: ['p-parvis-e', 'p-blvd-n-e2'], pauseChance: 0.45 },
 
-  // North Boulevard Crosswalks (x = -24, 0, +24; North curb z = 49.5, South curb z = 62.5)
+  // North Boulevard Crosswalks
   { id: 'p-blvd-n-w2', x: -24, z: 49.5, neighbors: ['p-parvis-far-w', 'p-blvd-n-w1', 'p-blvd-s-w2'], pauseChance: 0.1 },
   { id: 'p-blvd-n-e2', x: 24, z: 49.5, neighbors: ['p-parvis-far-e', 'p-blvd-n-e1', 'p-blvd-s-e2'], pauseChance: 0.1 },
   { id: 'p-xwalk-c-n', x: 0, z: 49.5, neighbors: ['p-parvis-c', 'p-blvd-n-w1', 'p-blvd-n-e1', 'p-xwalk-c-s'], pauseChance: 0.05 },
@@ -272,7 +293,7 @@ export const PEDESTRIAN_NODES: PedestrianNode[] = [
   { id: 'p-cinema', x: 14.5, z: 78, neighbors: ['p-plaza-e'], pauseChance: 0.7 },
   { id: 'p-plaza-s', x: 0, z: 87, neighbors: ['p-plaza-w', 'p-plaza-e', 'p-south-xwalk-n'], pauseChance: 0.45 },
 
-  // West & East Avenues Crosswalks (z = 65 & z = 91 across x = -36 & x = +36)
+  // Inner West & East Avenues Crosswalks
   { id: 'p-west-st-n', x: -29.5, z: 65, neighbors: ['p-blvd-s-w2', 'p-west-st-s', 'p-hotel-front'], pauseChance: 0.15 },
   { id: 'p-west-st-s', x: -29.5, z: 91, neighbors: ['p-west-st-n', 'p-south-xwalk-w-n', 'p-west-block-s'], pauseChance: 0.15 },
   { id: 'p-hotel-front', x: -42.5, z: 65, neighbors: ['p-west-st-n', 'p-west-block-s'], pauseChance: 0.45 },
@@ -283,7 +304,7 @@ export const PEDESTRIAN_NODES: PedestrianNode[] = [
   { id: 'p-bank-front', x: 42.5, z: 65, neighbors: ['p-east-st-n', 'p-east-block-s'], pauseChance: 0.45 },
   { id: 'p-east-block-s', x: 42.5, z: 91, neighbors: ['p-bank-front', 'p-east-st-s'], pauseChance: 0.45 },
 
-  // South Avenue Crosswalks (x = -24, 0, +24 across z = 100)
+  // South Avenue Crosswalks
   { id: 'p-south-xwalk-n', x: 0, z: 93.5, neighbors: ['p-plaza-s', 'p-south-xwalk-w-n', 'p-south-xwalk-e-n', 'p-south-xwalk-s'], pauseChance: 0.05 },
   { id: 'p-south-xwalk-s', x: 0, z: 106.5, neighbors: ['p-south-xwalk-n', 'p-south-w', 'p-south-e'], pauseChance: 0.25 },
   { id: 'p-south-xwalk-w-n', x: -24, z: 93.5, neighbors: ['p-west-st-s', 'p-south-xwalk-n', 'p-south-w'], pauseChance: 0.1 },
@@ -291,7 +312,56 @@ export const PEDESTRIAN_NODES: PedestrianNode[] = [
   { id: 'p-south-w', x: -24, z: 106.5, neighbors: ['p-south-xwalk-s', 'p-south-xwalk-w-n', 'p-south-far-w'], pauseChance: 0.35 },
   { id: 'p-south-e', x: 24, z: 106.5, neighbors: ['p-south-xwalk-s', 'p-south-xwalk-e-n', 'p-south-far-e'], pauseChance: 0.35 },
   { id: 'p-south-far-w', x: -50, z: 107.5, neighbors: ['p-south-w'], pauseChance: 0.55 },
-  { id: 'p-south-far-e', x: 50, z: 107.5, neighbors: ['p-south-e'], pauseChance: 0.55 },
+  { id: 'p-south-far-e', x: 50, z: 107.5, neighbors: ['p-south-e', 'p-se-xwalk-w'], pauseChance: 0.55 },
+
+  // Expanded North-West Park & Quarter (Parc Ouest + Quartier Nord-Ouest)
+  { id: 'p-nw-park-s', x: -50, z: 36, neighbors: ['p-parvis-far-w', 'p-nw-park-n'], pauseChance: 0.35 },
+  { id: 'p-nw-park-n', x: -50, z: 20, neighbors: ['p-nw-park-s', 'p-nw-b1-e'], pauseChance: 0.45 },
+  { id: 'p-nw-b1-e', x: -73, z: 22.5, neighbors: ['p-nw-b1-n', 'p-nw-b1-xwalk'], pauseChance: 0.3 },
+  { id: 'p-nw-b1-n', x: -81, z: 22.5, neighbors: ['p-nw-b1-e', 'p-nw-b1-top'], pauseChance: 0.35 },
+  { id: 'p-nw-b1-top', x: -81, z: 9.5, neighbors: ['p-nw-b1-n', 'p-nw-b2-top'], pauseChance: 0.4 },
+  { id: 'p-nw-b2-top', x: -111, z: 9.5, neighbors: ['p-nw-b1-top', 'p-nw-b2-n'], pauseChance: 0.4 },
+  { id: 'p-nw-b2-n', x: -111, z: 22.5, neighbors: ['p-nw-b2-top', 'p-nw-b2-e'], pauseChance: 0.35 },
+  { id: 'p-nw-b2-e', x: -102.5, z: 36, neighbors: ['p-nw-b2-n', 'p-nw-b1-w', 'p-market-nw-n'], pauseChance: 0.2 },
+  { id: 'p-nw-b1-w', x: -89.5, z: 36, neighbors: ['p-nw-b2-e', 'p-nw-b1-s'], pauseChance: 0.2 },
+  { id: 'p-nw-b1-s', x: -81, z: 49.5, neighbors: ['p-nw-b1-w', 'p-west-theatre-n'], pauseChance: 0.3 },
+  { id: 'p-nw-b1-xwalk', x: -81, z: 62.5, neighbors: ['p-nw-b1-e', 'p-west-tower-e'], pauseChance: 0.15 },
+
+  // Expanded West Quarter & Marché de Noël (-111, 78)
+  { id: 'p-market-nw-n', x: -111, z: 49.5, neighbors: ['p-nw-b2-e', 'p-market-n'], pauseChance: 0.2 },
+  { id: 'p-market-n', x: -111, z: 62.5, neighbors: ['p-market-nw-n', 'p-market-plaza-n'], pauseChance: 0.15 },
+  { id: 'p-market-plaza-n', x: -111, z: 73.5, neighbors: ['p-market-n', 'p-market-w', 'p-market-e'], pauseChance: 0.55 },
+  { id: 'p-market-w', x: -114.5, z: 78, neighbors: ['p-market-plaza-n', 'p-market-s', 'p-farw-xwalk'], pauseChance: 0.6 },
+  { id: 'p-market-e', x: -107.5, z: 78, neighbors: ['p-market-plaza-n', 'p-market-s', 'p-west-mid-xwalk'], pauseChance: 0.6 },
+  { id: 'p-market-s', x: -111, z: 82.5, neighbors: ['p-market-w', 'p-market-e', 'p-market-south-curb'], pauseChance: 0.5 },
+  { id: 'p-market-south-curb', x: -111, z: 93.5, neighbors: ['p-market-s', 'p-rink-entry-n'], pauseChance: 0.15 },
+
+  { id: 'p-west-mid-xwalk', x: -89.5, z: 78, neighbors: ['p-market-e', 'p-west-tower-e'], pauseChance: 0.2 },
+  { id: 'p-west-tower-e', x: -72.5, z: 78, neighbors: ['p-west-mid-xwalk', 'p-nw-b1-xwalk', 'p-west-theatre-n'], pauseChance: 0.3 },
+  { id: 'p-west-theatre-n', x: -81, z: 93.5, neighbors: ['p-nw-b1-s', 'p-west-tower-e', 'p-sw-opera-n'], pauseChance: 0.2 },
+  { id: 'p-farw-xwalk', x: -119.5, z: 78, neighbors: ['p-market-w', 'p-farw-curb'], pauseChance: 0.2 },
+  { id: 'p-farw-curb', x: -132.5, z: 78, neighbors: ['p-farw-xwalk', 'p-farw-n', 'p-farw-s'], pauseChance: 0.4 },
+  { id: 'p-farw-n', x: -132.5, z: 46, neighbors: ['p-farw-curb'], pauseChance: 0.5 },
+  { id: 'p-farw-s', x: -132.5, z: 112, neighbors: ['p-farw-curb'], pauseChance: 0.5 },
+
+  // Expanded South-West Quarter & Grande Patinoire de Noël (-111, 124)
+  { id: 'p-rink-entry-n', x: -111, z: 106.5, neighbors: ['p-market-south-curb', 'p-rink-north-gate'], pauseChance: 0.2 },
+  { id: 'p-rink-north-gate', x: -111, z: 115.5, neighbors: ['p-rink-entry-n', 'p-rink-center', 'p-rink-east-edge'], pauseChance: 0.45 },
+  { id: 'p-rink-center', x: -111, z: 124.0, neighbors: ['p-rink-north-gate', 'p-rink-south-gate', 'p-rink-east-gate'], pauseChance: 0.6 },
+  { id: 'p-rink-east-edge', x: -102.5, z: 124.0, neighbors: ['p-rink-north-gate', 'p-rink-east-gate', 'p-sw-mid-xwalk'], pauseChance: 0.35 },
+  { id: 'p-rink-east-gate', x: -105.5, z: 124.0, neighbors: ['p-rink-center', 'p-rink-east-edge'], pauseChance: 0.4 },
+  { id: 'p-rink-south-gate', x: -111, z: 132.5, neighbors: ['p-rink-center', 'p-rink-curb-s'], pauseChance: 0.4 },
+  { id: 'p-rink-curb-s', x: -111, z: 141.5, neighbors: ['p-rink-south-gate', 'p-sw-chalet-front'], pauseChance: 0.2 },
+  { id: 'p-sw-chalet-front', x: -111, z: 154.5, neighbors: ['p-rink-curb-s', 'p-sw-bot-e'], pauseChance: 0.45 },
+  { id: 'p-sw-bot-e', x: -81, z: 154.5, neighbors: ['p-sw-chalet-front', 'p-sw-resort-s'], pauseChance: 0.4 },
+  { id: 'p-sw-resort-s', x: -81, z: 141.5, neighbors: ['p-sw-bot-e', 'p-sw-mid-xwalk'], pauseChance: 0.25 },
+  { id: 'p-sw-mid-xwalk', x: -89.5, z: 124.0, neighbors: ['p-rink-east-edge', 'p-sw-resort-s', 'p-sw-opera-n'], pauseChance: 0.2 },
+  { id: 'p-sw-opera-n', x: -81, z: 106.5, neighbors: ['p-west-theatre-n', 'p-sw-mid-xwalk'], pauseChance: 0.25 },
+
+  // South-East Promenade
+  { id: 'p-se-xwalk-w', x: 59.5, z: 128, neighbors: ['p-south-far-e', 'p-se-xwalk-e'], pauseChance: 0.25 },
+  { id: 'p-se-xwalk-e', x: 72.5, z: 128, neighbors: ['p-se-xwalk-w', 'p-se-cafe'], pauseChance: 0.35 },
+  { id: 'p-se-cafe', x: 72.5, z: 138, neighbors: ['p-se-xwalk-e'], pauseChance: 0.65 },
 ];
 
 const PED_NODE_MAP = new Map<string, PedestrianNode>(PEDESTRIAN_NODES.map((n) => [n.id, n]));
@@ -331,6 +401,17 @@ const PED_SEEDS: Array<{ id: string; start: string; coat: number; pants: number;
   { id: 'ped-16', start: 'p-parvis-far-w', coat: 0x1d4ed8, pants: 0x0f172a, hat: null, speed: 2.0 },
   { id: 'ped-17', start: 'p-parvis-far-e', coat: 0x047857, pants: 0x1e293b, hat: 0xfde047, speed: 1.85 },
   { id: 'ped-18', start: 'p-west-block-s', coat: 0x6d28d9, pants: 0x18181b, hat: null, speed: 1.95 },
+  // New Expanded District Pedestrians
+  { id: 'ped-19', start: 'p-market-plaza-n', coat: 0xdc2626, pants: 0x1e293b, hat: 0xfef08a, speed: 1.85 },
+  { id: 'ped-20', start: 'p-market-w', coat: 0x16a34a, pants: 0x0f172a, hat: 0xdc2626, speed: 1.9 },
+  { id: 'ped-21', start: 'p-market-e', coat: 0x0284c7, pants: 0x1e293b, hat: null, speed: 1.95 },
+  { id: 'ped-22', start: 'p-rink-center', coat: 0xe11d48, pants: 0x1e1b4b, hat: 0xf8fafc, speed: 2.35 },
+  { id: 'ped-23', start: 'p-rink-north-gate', coat: 0x38bdf8, pants: 0x1e293b, hat: 0xfde047, speed: 2.25 },
+  { id: 'ped-24', start: 'p-rink-south-gate', coat: 0x9333ea, pants: 0x0f172a, hat: null, speed: 2.15 },
+  { id: 'ped-25', start: 'p-nw-b2-e', coat: 0xb45309, pants: 0x1e293b, hat: 0xfbbf24, speed: 1.9 },
+  { id: 'ped-26', start: 'p-nw-b1-top', coat: 0x0f766e, pants: 0x1f2937, hat: null, speed: 2.0 },
+  { id: 'ped-27', start: 'p-farw-curb', coat: 0x4f46e5, pants: 0x0f172a, hat: 0xf472b6, speed: 1.85 },
+  { id: 'ped-28', start: 'p-se-xwalk-e', coat: 0xc2410c, pants: 0x1e293b, hat: 0xfde047, speed: 1.9 },
 ];
 
 function pickNextPedNode(currentId: string, prevId: string, randFn = Math.random): PedestrianNode {
@@ -413,7 +494,8 @@ export function stepCityPedestrians(
 
 export function isPointInsideAnyBuilding(x: number, z: number): boolean {
   for (const b of CITY_BUILDINGS) {
-    if (Math.abs(x - b.x) < b.width * 0.5 && Math.abs(z - b.z) < b.depth * 0.5) {
+    const fp = buildingWorldFootprint(b);
+    if (x > fp.minX && x < fp.maxX && z > fp.minZ && z < fp.maxZ) {
       return true;
     }
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENTERABLE_INTERIORS, GARAGE_BOUNDS } from '../game/cityLayout';
 
 function createSparkleTexture(): THREE.CanvasTexture {
   const size = 64;
@@ -20,9 +21,54 @@ function createSparkleTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createSnowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.45, 'rgba(241, 248, 255, 0.92)');
+  grad.addColorStop(0.8, 'rgba(219, 234, 254, 0.35)');
+  grad.addColorStop(1, 'rgba(219, 234, 254, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function isIndoorSnowExcluded(x: number, z: number): boolean {
+  // Palais Candy Casino (salles intérieures z < 37.8)
+  if (Math.abs(x) < 43.5 && z < 37.8) return true;
+  // Garage Candy Motors
+  if (
+    x >= GARAGE_BOUNDS.minX - 0.3 &&
+    x <= GARAGE_BOUNDS.maxX + 0.3 &&
+    z >= GARAGE_BOUNDS.minZ - 0.3 &&
+    z <= GARAGE_BOUNDS.maxZ + 0.3
+  ) {
+    return true;
+  }
+  // Bâtiments visitables de la ville
+  for (let i = 0; i < ENTERABLE_INTERIORS.length; i++) {
+    const b = ENTERABLE_INTERIORS[i];
+    if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+  }
+  return false;
+}
+
 const AMBIENT_COUNT = 320;
 const FOUNTAIN_COUNT = 120;
 const TRAIL_COUNT = 48;
+const SNOW_COUNT = 900;
+const SNOW_BOX_HALF = 58;
+const SNOW_BOX_SPAN = SNOW_BOX_HALF * 2;
+const SNOW_MIN_Y = 0.25;
+const SNOW_HEIGHT = 32;
 
 const FOUNTAIN_HUBS = [
   { x: 0, z: 1.2 }, // Salon Central medallion
@@ -40,6 +86,7 @@ const FOUNTAIN_HUBS = [
 export class AmbientParticleSystem {
   public readonly group = new THREE.Group();
   private readonly spriteTex: THREE.CanvasTexture;
+  private readonly snowTex: THREE.CanvasTexture;
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
 
@@ -58,8 +105,17 @@ export class AmbientParticleSystem {
   private trailCursor = 0;
   private trailEmitTimer = 0;
 
+  private readonly snowPositions = new Float32Array(SNOW_COUNT * 3);
+  private readonly snowOffsetsX = new Float32Array(SNOW_COUNT);
+  private readonly snowOffsetsZ = new Float32Array(SNOW_COUNT);
+  private readonly snowRelY = new Float32Array(SNOW_COUNT);
+  private readonly snowSpeeds = new Float32Array(SNOW_COUNT);
+  private readonly snowPhases = new Float32Array(SNOW_COUNT);
+  private readonly snowGeo: THREE.BufferGeometry;
+
   constructor() {
     this.spriteTex = createSparkleTexture();
+    this.snowTex = createSnowTexture();
 
     const ambientPalette = [
       new THREE.Color(0xfde68a),
@@ -155,6 +211,38 @@ export class AmbientParticleSystem {
     });
     this.materials.push(trailMat);
     this.group.add(new THREE.Points(this.trailGeo, trailMat));
+
+    // --- 4. Outdoor Winter Snowfall ---
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      this.snowOffsetsX[i] = (Math.random() - 0.5) * SNOW_BOX_SPAN;
+      this.snowOffsetsZ[i] = (Math.random() - 0.5) * SNOW_BOX_SPAN;
+      this.snowRelY[i] = Math.random() * SNOW_HEIGHT;
+      this.snowSpeeds[i] = 2.1 + Math.random() * 1.9;
+      this.snowPhases[i] = Math.random() * Math.PI * 2;
+      const i3 = i * 3;
+      this.snowPositions[i3] = this.snowOffsetsX[i];
+      this.snowPositions[i3 + 1] = SNOW_MIN_Y + this.snowRelY[i];
+      this.snowPositions[i3 + 2] = 68 + this.snowOffsetsZ[i];
+    }
+
+    this.snowGeo = new THREE.BufferGeometry();
+    this.snowGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPositions, 3));
+    this.geometries.push(this.snowGeo);
+
+    const snowMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 0.52,
+      map: this.snowTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.NormalBlending,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    this.materials.push(snowMat);
+    const snowPoints = new THREE.Points(this.snowGeo, snowMat);
+    snowPoints.frustumCulled = false;
+    this.group.add(snowPoints);
   }
 
   private resetFountainParticle(i: number, initialPhase = 0): void {
@@ -175,6 +263,8 @@ export class AmbientParticleSystem {
     playerZ: number,
     playerMoving: boolean,
     boostMode = false,
+    isOutdoors = false,
+    playerY = 0,
   ): void {
     for (let i = 0; i < AMBIENT_COUNT; i++) {
       const i3 = i * 3;
@@ -226,11 +316,37 @@ export class AmbientParticleSystem {
       }
     }
     (this.trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+
+    // --- 4. Snowfall outside (centered over Parvis when indoors so doorways see snow outside) ---
+    const snowCenterX = isOutdoors ? playerX : 0;
+    const snowCenterZ = isOutdoors ? playerZ : 74;
+    const snowBaseY = isOutdoors ? Math.max(SNOW_MIN_Y, playerY - 10) : SNOW_MIN_Y;
+    for (let i = 0; i < SNOW_COUNT; i++) {
+      this.snowRelY[i] -= this.snowSpeeds[i] * dt;
+      if (this.snowRelY[i] <= 0) {
+        this.snowRelY[i] += SNOW_HEIGHT;
+        this.snowOffsetsX[i] = (Math.random() - 0.5) * SNOW_BOX_SPAN;
+        this.snowOffsetsZ[i] = (Math.random() - 0.5) * SNOW_BOX_SPAN;
+      }
+      const phase = this.snowPhases[i];
+      const wx = snowCenterX + this.snowOffsetsX[i] + Math.sin(elapsed * 1.15 + phase) * 0.9;
+      const wz = snowCenterZ + this.snowOffsetsZ[i] + Math.cos(elapsed * 0.95 + phase) * 0.75;
+      const i3 = i * 3;
+      if (isIndoorSnowExcluded(wx, wz)) {
+        this.snowPositions[i3 + 1] = -40;
+      } else {
+        this.snowPositions[i3] = wx;
+        this.snowPositions[i3 + 1] = snowBaseY + this.snowRelY[i];
+        this.snowPositions[i3 + 2] = wz;
+      }
+    }
+    (this.snowGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
   public dispose(): void {
     this.geometries.forEach((g) => g.dispose());
     this.materials.forEach((m) => m.dispose());
     this.spriteTex.dispose();
+    this.snowTex.dispose();
   }
 }

@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import {
+  CHRISTMAS_CANDY_CANES,
+  CHRISTMAS_GRAND_TREES,
+  CHRISTMAS_MARKET_STALLS,
+  CHRISTMAS_SNOWMEN,
   CITY_BENCHES,
   CITY_BUILDINGS,
   CITY_CAFE_TABLES,
@@ -9,6 +13,7 @@ import {
   CITY_TREES,
   CityBuildingConfig,
   ENTERABLE_INTERIORS,
+  ICE_RINK_BOUNDS,
   INTERIOR_FURNITURE_LOCAL,
   GARAGE_BOUNDS,
   GARAGE_INTERACT_SPOT,
@@ -122,12 +127,59 @@ export function buildCityWorld(): CityWorldResult {
     return t;
   };
 
-  // --- Shared Stylized Low-Poly Materials ---
+  // --- Shared Stylized Low-Poly Winter & Christmas Materials ---
   const outerGroundMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1e352f, roughness: 0.96, metalness: 0.0, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0xcbd8e6, roughness: 0.94, metalness: 0.0, flatShading: true }),
   );
   const grassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x265c45, roughness: 0.92, metalness: 0.0, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0xe6eff8, roughness: 0.9, metalness: 0.0, flatShading: true }),
+  );
+  const snowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02, flatShading: true }),
+  );
+  const festiveRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.08, flatShading: true }),
+  );
+  const festiveGreenMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75, metalness: 0.02, flatShading: true }),
+  );
+  const carrotMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.55, flatShading: true }),
+  );
+  const coalMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, flatShading: true }),
+  );
+  const twinkleGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 1.55,
+      roughness: 0.22,
+    }),
+  );
+  const twinkleRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfca5a5,
+      emissive: 0xef4444,
+      emissiveIntensity: 1.45,
+      roughness: 0.22,
+    }),
+  );
+  const twinkleCyanMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 1.35,
+      roughness: 0.22,
+    }),
+  );
+  const twinkleGreenMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x86efac,
+      emissive: 0x22c55e,
+      emissiveIntensity: 1.35,
+      roughness: 0.22,
+    }),
   );
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x222633, roughness: 0.88, metalness: 0.05 }),
@@ -205,21 +257,25 @@ export function buildCityWorld(): CityWorldResult {
     new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9, flatShading: true }),
   );
 
-  // --- 1. Base Exterior Ground Skirt (covers z in [37, 230], x in [-160, 160]) ---
-  const skirt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(340, 210)), outerGroundMat);
+  // --- 1. Base Exterior Ground Skirt (covers expanded NW/West/SW/South/Airport perimeter) ---
+  const skirt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(430, 290)), outerGroundMat);
   skirt.rotation.x = -Math.PI / 2;
-  skirt.position.set(0, -0.02, 141);
+  skirt.position.set(-22, -0.02, 128);
   skirt.receiveShadow = true;
   group.add(skirt);
 
-  // Also side lawns flanking the Casino wings (x in [-170, -42] and [42, 170], z in [-70, 38])
-  for (const sx of [-106, 106]) {
-    const wingSkirt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(128, 112)), outerGroundMat);
-    wingSkirt.rotation.x = -Math.PI / 2;
-    wingSkirt.position.set(sx, -0.02, -18);
-    wingSkirt.receiveShadow = true;
-    group.add(wingSkirt);
-  }
+  // Side skirts flanking the Casino wings (x in [-235, -42] and [42, 195], z in [-95, 38])
+  const westWingSkirt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(195, 140)), outerGroundMat);
+  westWingSkirt.rotation.x = -Math.PI / 2;
+  westWingSkirt.position.set(-139.5, -0.02, -32);
+  westWingSkirt.receiveShadow = true;
+  group.add(westWingSkirt);
+
+  const eastWingSkirt = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(155, 140)), outerGroundMat);
+  eastWingSkirt.rotation.x = -Math.PI / 2;
+  eastWingSkirt.position.set(119.5, -0.02, -32);
+  eastWingSkirt.receiveShadow = true;
+  group.add(eastWingSkirt);
 
   // --- 2. Sidewalks, City Blocks, Parvis & Park Lawns (y = 0.08 top surface) ---
   const addRaisedDeck = (
@@ -237,8 +293,8 @@ export function buildCityWorld(): CityWorldResult {
     return mesh;
   };
 
-  // North Esplanade & Casino Parvis (x [-74, 74], z [37, 50.8])
-  addRaisedDeck(0, 43.9, 148, 13.8, 0.08, sidewalkMat);
+  // North Esplanade & Casino Parvis (x [-60.8, 74], z [37, 50.8] — clear of x=-66 avenue)
+  addRaisedDeck(6.6, 43.9, 134.8, 13.8, 0.08, sidewalkMat);
   addRaisedDeck(0, 44.0, 28, 13.6, 0.092, parvisStoneMat);
 
   // Grand VIP Red Carpet extending from Casino exit onto Parvis
@@ -247,35 +303,66 @@ export function buildCityWorld(): CityWorldResult {
   extCarpet.receiveShadow = true;
   group.add(extCarpet);
 
+  // Parc Ouest du Casino (x [-60.8, -44], z [4, 37]) + North Border Park (x [-146, -60.8], z [4, 10.8])
+  addRaisedDeck(-52.4, 20.5, 16.8, 33.0, 0.08, sidewalkMat);
+  addRaisedDeck(-52.4, 21.5, 13.6, 29.0, 0.092, grassMat);
+  addRaisedDeck(-103.4, 7.4, 85.2, 6.8, 0.08, sidewalkMat);
+  addRaisedDeck(-96.0, 7.2, 64.0, 4.6, 0.092, grassMat);
+
+  // Expanded North-West Quarter Blocks (z in [21.2, 50.8])
+  addRaisedDeck(-111, 36, 19.6, 29.6, 0.08, sidewalkMat);
+  addRaisedDeck(-81, 36, 19.6, 29.6, 0.08, sidewalkMat);
+
   // Central Plaza Block (x [-30.8, 30.8], z [61.2, 94.8])
   addRaisedDeck(0, 78, 61.6, 33.6, 0.08, sidewalkMat);
   // Place de la Fontaine ornamental central stone court
   addRaisedDeck(0, 78, 25, 25, 0.095, plazaStoneMat);
-  // Two green lawn strips flanking the central plaza court
+  // Snowy lawn strips flanking the central plaza court
   addRaisedDeck(-11.2, 66.5, 6.5, 4.5, 0.098, grassMat);
   addRaisedDeck(11.2, 66.5, 6.5, 4.5, 0.098, grassMat);
   addRaisedDeck(-11.2, 89.5, 6.5, 4.5, 0.098, grassMat);
   addRaisedDeck(11.2, 89.5, 6.5, 4.5, 0.098, grassMat);
 
-  // West Block (x [-60.8, -41.2], z [61.2, 94.8]) & East Block (x [41.2, 60.8], z [61.2, 94.8])
+  // Expanded West Blocks (Marché de Noël & Tour de l'Étoile, z [61.2, 94.8])
+  addRaisedDeck(-111, 78, 19.6, 33.6, 0.08, sidewalkMat);
+  addRaisedDeck(-111, 78, 17.4, 13.6, 0.095, plazaStoneMat);
+  addRaisedDeck(-81, 78, 19.6, 33.6, 0.08, sidewalkMat);
+
+  // Inner West Block (x [-60.8, -41.2], z [61.2, 94.8]) & Inner East Block (x [41.2, 60.8], z [61.2, 94.8])
   addRaisedDeck(-51, 78, 19.6, 33.6, 0.08, sidewalkMat);
   addRaisedDeck(51, 78, 19.6, 33.6, 0.08, sidewalkMat);
 
-  // Far-West & Far-East outer sidewalks (x [-74, -71.2] & [71.2, 74])
-  addRaisedDeck(-72.6, 78, 2.8, 56, 0.08, sidewalkMat);
-  addRaisedDeck(72.6, 78, 2.8, 56, 0.08, sidewalkMat);
+  // Far-West Border Sidewalk (x [-146, -131.2], z [4, 168]) & Far-East outer strip (x [71.2, 74], z [61.2, 94.8])
+  addRaisedDeck(-138.6, 86, 14.8, 164, 0.08, sidewalkMat);
+  addRaisedDeck(72.6, 78, 2.8, 33.6, 0.08, sidewalkMat);
 
-  // South Promenade Block (x [-74, 74], z [105.2, 124])
-  addRaisedDeck(0, 114.6, 148, 18.8, 0.08, sidewalkMat);
+  // South Promenade Block (x [-60.8, 60.8], z [105.2, 124]) — leaves x=-66 & x=66 open
+  addRaisedDeck(0, 114.6, 121.6, 18.8, 0.08, sidewalkMat);
   addRaisedDeck(0, 113.5, 22, 15, 0.094, plazaStoneMat);
 
-  // Green lawns along North Esplanade flanks & South Promenade
-  addRaisedDeck(-48, 43.8, 24, 10, 0.088, grassMat);
+  // Expanded South-West Blocks (Patinoire & Opéra/Chalet, z [105.2, 142.8]) + South-West Border ([153.2, 168])
+  addRaisedDeck(-111, 124, 19.6, 37.6, 0.08, sidewalkMat);
+  addRaisedDeck(-81, 124, 19.6, 37.6, 0.08, sidewalkMat);
+  addRaisedDeck(-92.2, 160.6, 78.0, 14.8, 0.08, sidewalkMat);
+  addRaisedDeck(-82.0, 160.6, 22.0, 10.5, 0.092, grassMat);
+
+  // Expanded South-East Promenade flanking x=66 avenue (z [105.2, 162])
+  addRaisedDeck(57.0, 133.6, 7.6, 56.8, 0.08, sidewalkMat);
+  addRaisedDeck(57.0, 140.0, 5.4, 34.0, 0.092, grassMat);
+  addRaisedDeck(77.2, 133.6, 12.0, 56.8, 0.08, sidewalkMat);
+
+  // Snowy park lawns along North Esplanade flanks & South Promenade
+  addRaisedDeck(-48, 43.8, 20, 10, 0.088, grassMat);
   addRaisedDeck(48, 43.8, 24, 10, 0.088, grassMat);
   addRaisedDeck(-33, 114, 16, 14, 0.088, grassMat);
   addRaisedDeck(33, 114, 16, 14, 0.088, grassMat);
 
-  // --- 3. Asphalt Roads, Dashed Centerlines & Crosswalks ---
+  // --- 3. Asphalt Roads, Dashed Centerlines & Crosswalks (Zero Snow on Roads!) ---
+  const nsCenters = [-126, -96, -66, -36, 36, 66];
+  const ewCenters = [16, 56, 100, 148];
+  const dashGeoEW = trackGeo(new THREE.PlaneGeometry(2.6, 0.24));
+  const dashGeoNS = trackGeo(new THREE.PlaneGeometry(0.24, 2.6));
+
   for (const road of CITY_ROADS) {
     const roadMesh = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(road.width, road.depth)),
@@ -286,16 +373,15 @@ export function buildCityWorld(): CityWorldResult {
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
 
-    // Dashed centerline markings (stop cleanly short of intersections & crosswalks)
-    const dashGeoEW = trackGeo(new THREE.PlaneGeometry(2.6, 0.24));
-    const dashGeoNS = trackGeo(new THREE.PlaneGeometry(0.24, 2.6));
     if (road.orientation === 'ew') {
-      for (let dx = -60; dx <= 60; dx += 5.5) {
+      const startX = road.x - road.width * 0.5 + 3.5;
+      const endX = road.x + road.width * 0.5 - 3.5;
+      for (let dx = startX; dx <= endX; dx += 5.5) {
+        if (nsCenters.some((nx) => Math.abs(dx - nx) < 5.8)) continue;
         if (
-          Math.abs(dx) < 4.2 ||
-          Math.abs(Math.abs(dx) - 24) < 4.2 ||
-          Math.abs(Math.abs(dx) - 36) < 5.8 ||
-          Math.abs(Math.abs(dx) - 66) < 5.8
+          CITY_CROSSWALKS.some(
+            (cw) => !cw.alongX && Math.abs(cw.z - road.z) < 1.0 && Math.abs(dx - cw.x) < 4.2,
+          )
         ) {
           continue;
         }
@@ -305,8 +391,17 @@ export function buildCityWorld(): CityWorldResult {
         group.add(dash);
       }
     } else {
-      for (let dz = 63; dz <= 93; dz += 5.5) {
-        if (Math.abs(dz - 65) < 3.6 || Math.abs(dz - 91) < 3.6) continue;
+      const startZ = road.z - road.depth * 0.5 + 3.5;
+      const endZ = road.z + road.depth * 0.5 - 3.5;
+      for (let dz = startZ; dz <= endZ; dz += 5.5) {
+        if (ewCenters.some((ez) => Math.abs(dz - ez) < 5.8)) continue;
+        if (
+          CITY_CROSSWALKS.some(
+            (cw) => cw.alongX && Math.abs(cw.x - road.x) < 1.0 && Math.abs(dz - cw.z) < 3.8,
+          )
+        ) {
+          continue;
+        }
         const dash = new THREE.Mesh(dashGeoNS, roadLineMat);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(road.x, 0.036, dz);
@@ -315,31 +410,56 @@ export function buildCityWorld(): CityWorldResult {
     }
   }
 
-  // Crisp light granite curb trims along main boulevard sidewalks (leave Garage driveway x in [49.8, 58.2] open!)
-  const northCurbLeft = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(123.8, 0.1, 0.34)), curbMat);
-  northCurbLeft.position.set(-12.1, 0.055, 50.7);
-  group.add(northCurbLeft);
-  const northCurbRight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(15.8, 0.1, 0.34)), curbMat);
-  northCurbRight.position.set(66.1, 0.055, 50.7);
-  group.add(northCurbRight);
+  // Crisp light granite curb trims along block edges (leaving Garage driveway x in [49.8, 58.2] open!)
+  const addCurbEW = (x1: number, x2: number, z: number) => {
+    const len = x2 - x1;
+    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(len, 0.1, 0.34)), curbMat);
+    m.position.set((x1 + x2) * 0.5, 0.055, z);
+    group.add(m);
+  };
+  const addCurbNS = (x: number, z1: number, z2: number) => {
+    const len = z2 - z1;
+    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, 0.1, len)), curbMat);
+    m.position.set(x, 0.055, (z1 + z2) * 0.5);
+    group.add(m);
+  };
 
-  const curbGeoSouth = trackGeo(new THREE.BoxGeometry(148, 0.1, 0.34));
-  const southCurb = new THREE.Mesh(curbGeoSouth, curbMat);
-  southCurb.position.set(0, 0.055, 105.3);
-  group.add(southCurb);
-
-  const curbGeoMid = trackGeo(new THREE.BoxGeometry(61.6, 0.1, 0.34));
-  for (const cz of [61.3, 94.7]) {
-    const curb = new THREE.Mesh(curbGeoMid, curbMat);
-    curb.position.set(0, 0.055, cz);
-    group.add(curb);
+  // Main North & South Boulevard curbs
+  addCurbEW(-60.8, 49.8, 50.7);
+  addCurbEW(58.2, 71.2, 50.7);
+  addCurbEW(-60.8, 60.8, 105.3);
+  // Central / Inner / West / SW Block curbs
+  for (const [bx1, bx2] of [
+    [-120.8, -101.2],
+    [-90.8, -71.2],
+  ] as Array<[number, number]>) {
+    addCurbEW(bx1, bx2, 21.3);
+    addCurbEW(bx1, bx2, 50.7);
+    addCurbEW(bx1, bx2, 61.3);
+    addCurbEW(bx1, bx2, 94.7);
+    addCurbEW(bx1, bx2, 105.3);
+    addCurbEW(bx1, bx2, 142.7);
+    addCurbNS(bx1 + 0.1, 21.2, 50.8);
+    addCurbNS(bx2 - 0.1, 21.2, 50.8);
+    addCurbNS(bx1 + 0.1, 61.2, 94.8);
+    addCurbNS(bx2 - 0.1, 61.2, 94.8);
+    addCurbNS(bx1 + 0.1, 105.2, 142.8);
+    addCurbNS(bx2 - 0.1, 105.2, 142.8);
   }
-  // Curbs along N-S avenues on middle blocks
-  const curbGeoNS = trackGeo(new THREE.BoxGeometry(0.34, 0.1, 33.6));
-  for (const cx of [-71.3, -60.7, -41.3, -30.7, 30.7, 41.3, 60.7, 71.3]) {
-    const nsCurb = new THREE.Mesh(curbGeoNS, curbMat);
-    nsCurb.position.set(cx, 0.055, 78);
-    group.add(nsCurb);
+  addCurbEW(-60.8, -41.2, 61.3);
+  addCurbEW(-60.8, -41.2, 94.7);
+  addCurbEW(-30.8, 30.8, 61.3);
+  addCurbEW(-30.8, 30.8, 94.7);
+  addCurbEW(41.2, 60.8, 61.3);
+  addCurbEW(41.2, 60.8, 94.7);
+  addCurbEW(-120.8, -101.2, 153.3);
+  addCurbEW(-90.8, -71.2, 153.3);
+  addCurbNS(-131.3, 16, 148);
+  addCurbNS(71.3, 61.2, 94.8);
+  addCurbNS(71.3, 105.2, 152.0);
+  addCurbNS(60.7, 105.2, 152.0);
+  for (const cx of [-60.7, -41.3, -30.7, 30.7, 41.3, 60.7]) {
+    addCurbNS(cx, 61.2, 94.8);
   }
 
   // Zebra Crosswalks spanning curb-to-curb across the 10.4m roads
@@ -396,12 +516,18 @@ export function buildCityWorld(): CityWorldResult {
     wingWall.castShadow = true;
     casinoFacadeGroup.add(wingWall);
 
-    // Mansard roof over side wings
+    // Mansard roof over side wings + thick snow cap
     const wingRoof = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(7.8, 11.2, 2.8, 4)), darkRoofMat);
     wingRoof.rotation.y = Math.PI / 4;
     wingRoof.scale.set(1.32, 1, 0.92);
     wingRoof.position.set(side * 32, WALL_HEIGHT + 1.4, 28.2);
     casinoFacadeGroup.add(wingRoof);
+
+    const wingSnow = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(7.5, 10.7, 2.2, 4)), snowMat);
+    wingSnow.rotation.y = Math.PI / 4;
+    wingSnow.scale.set(1.3, 1, 0.9);
+    wingSnow.position.set(side * 32, WALL_HEIGHT + 1.98, 28.2);
+    casinoFacadeGroup.add(wingSnow);
 
     // Connecting burgundy facade & gold cornice spanning x in [14, 22] so the palace looks unified
     const linkWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.4, WALL_HEIGHT, 1.4)), casinoFacadeMat);
@@ -411,6 +537,10 @@ export function buildCityWorld(): CityWorldResult {
     const linkParapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.6, 0.75, 1.5)), goldMat);
     linkParapet.position.set(side * 18, WALL_HEIGHT + 0.25, 36.3);
     casinoFacadeGroup.add(linkParapet);
+
+    const linkParapetSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.75, 0.24, 1.62)), snowMat);
+    linkParapetSnow.position.set(side * 18, WALL_HEIGHT + 0.74, 36.3);
+    casinoFacadeGroup.add(linkParapetSnow);
 
     const linkWin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.7, 2.3, 0.25)), goldMat);
     linkWin.position.set(side * 18, 4.5, 37.02);
@@ -424,21 +554,34 @@ export function buildCityWorld(): CityWorldResult {
       const wg = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.8, 2.4, 0.22)), warmWindowMat);
       wg.position.set(wx, 4.3, 35.72);
       casinoFacadeGroup.add(wg);
+      const sillSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.05, 0.16, 0.34)), snowMat);
+      sillSnow.position.set(wx, 3.04, 35.76);
+      casinoFacadeGroup.add(sillSnow);
     }
   }
 
-  // Central Casino Mansard Crown & Gold Trim over Salon Émeraude
+  // Central Casino Mansard Crown & Gold Trim over Salon Émeraude + Snow Cap
   const mainRoof = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(10.5, 14.8, 3.2, 4)), darkRoofMat);
   mainRoof.rotation.y = Math.PI / 4;
   mainRoof.scale.set(1.38, 1, 0.76);
   mainRoof.position.set(0, WALL_HEIGHT + 1.6, 30.2);
   casinoFacadeGroup.add(mainRoof);
 
+  const mainRoofSnow = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(10.1, 14.2, 2.5, 4)), snowMat);
+  mainRoofSnow.rotation.y = Math.PI / 4;
+  mainRoofSnow.scale.set(1.36, 1, 0.75);
+  mainRoofSnow.position.set(0, WALL_HEIGHT + 2.22, 30.2);
+  casinoFacadeGroup.add(mainRoofSnow);
+
   const parapet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(28.8, 0.75, 0.9)), goldMat);
   parapet.position.set(0, WALL_HEIGHT + 0.25, 37.3);
   casinoFacadeGroup.add(parapet);
 
-  // Grand Golden Entrance Portico (x [-5.6, 5.6], z [37.2, 41.2])
+  const parapetSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(29.0, 0.24, 1.04)), snowMat);
+  parapetSnow.position.set(0, WALL_HEIGHT + 0.74, 37.3);
+  casinoFacadeGroup.add(parapetSnow);
+
+  // Grand Golden Entrance Portico (x [-5.6, 5.6], z [37.2, 41.2]) + Snow Cap
   const porticoRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(11.6, 0.85, 4.6)), casinoFacadeMat);
   porticoRoof.position.set(0, 5.55, 39.2);
   porticoRoof.castShadow = true;
@@ -447,6 +590,10 @@ export function buildCityWorld(): CityWorldResult {
   const porticoTrim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.0, 0.28, 4.95)), goldMat);
   porticoTrim.position.set(0, 6.02, 39.2);
   casinoFacadeGroup.add(porticoTrim);
+
+  const porticoSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(12.2, 0.28, 5.1)), snowMat);
+  porticoSnow.position.set(0, 6.28, 39.2);
+  casinoFacadeGroup.add(porticoSnow);
 
   // 2 Portico front columns matching CITY_STATIC_OBSTACLES at (±4.8, 40.5)
   const colShaftGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 5.1, 10));
@@ -464,8 +611,26 @@ export function buildCityWorld(): CityWorldResult {
     casinoFacadeGroup.add(base);
   }
 
+  // Festive Christmas Wreath & Twinkling String Lights on the Portico
+  const porticoWreath = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.56, 0.16, 7, 14)), festiveGreenMat);
+  porticoWreath.position.set(0, 5.5, 41.58);
+  casinoFacadeGroup.add(porticoWreath);
+  const porticoBow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.26, 0.16)), festiveRedMat);
+  porticoBow.position.set(0, 4.96, 41.68);
+  casinoFacadeGroup.add(porticoBow);
+
+  const twinkleMats = [twinkleGoldMat, twinkleRedMat, twinkleCyanMat, twinkleGreenMat];
+  const porticoBulbGeo = trackGeo(new THREE.SphereGeometry(0.11, 7, 6));
+  for (let i = 0; i <= 10; i++) {
+    const bx = -5.4 + i * 1.08;
+    const sag = Math.sin((i / 10) * Math.PI) * 0.35;
+    const bulb = new THREE.Mesh(porticoBulbGeo, twinkleMats[i % twinkleMats.length]);
+    bulb.position.set(bx, 5.18 - sag * 0.45, 41.62);
+    casinoFacadeGroup.add(bulb);
+  }
+
   // Illuminated "CANDY CASINO" Marquee Sign on the Portico
-  const marqueeTex = trackTex(createSignTexture('CANDY CASINO', 'GRAND PALAIS & SALONS VIP', '#2b0612', '#fde047'));
+  const marqueeTex = trackTex(createSignTexture('CANDY CASINO', 'ÉDITION NOËL · SALONS VIP', '#2b0612', '#fde047'));
   const marqueeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: marqueeTex,
@@ -481,6 +646,9 @@ export function buildCityWorld(): CityWorldResult {
   const marqueeFace = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(7.4, 1.6)), marqueeMat);
   marqueeFace.position.set(0, 6.85, 41.54);
   casinoFacadeGroup.add(marqueeFace);
+  const marqueeSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.95, 0.2, 0.56)), snowMat);
+  marqueeSnow.position.set(0, 7.88, 41.3);
+  casinoFacadeGroup.add(marqueeSnow);
 
   group.add(casinoFacadeGroup);
 
@@ -806,13 +974,18 @@ export function buildCityWorld(): CityWorldResult {
       bGroup.add(doorGlow);
     }
 
-    // Striped awning or marquee over entrance (for shops/hotel/cinema)
+    // Striped awning or marquee over entrance (for shops/hotel/cinema) + Snow cushion
     if (cfg.style !== 'bank' && cfg.style !== 'clocktower') {
       const awningW = Math.min(w * 0.72, 6.2);
       const awning = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(awningW, 0.36, 1.55)), accentMat);
       awning.position.set(0, 3.7, d * 0.5 + 0.75);
       awning.rotation.x = 0.22;
       bGroup.add(awning);
+
+      const awningSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(awningW + 0.1, 0.18, 1.48)), snowMat);
+      awningSnow.position.set(0, 3.94, d * 0.5 + 0.76);
+      awningSnow.rotation.x = 0.22;
+      bGroup.add(awningSnow);
     }
 
     // Window grid on front (+Z) and back (-Z) facades
@@ -845,17 +1018,26 @@ export function buildCityWorld(): CityWorldResult {
       if (wy > h - 0.3) continue;
       for (let c = 0; c < sideCols; c++) {
         const wz = (c - (sideCols - 1) * 0.5) * (d / (sideCols + 0.4));
+        const wMat = (fl + c) % 3 === 0 ? softWindowMat : warmWindowMat;
         for (const xSign of [1, -1]) {
-          const wg = new THREE.Mesh(winGeo, warmWindowMat);
+          const wf = new THREE.Mesh(winFrameGeo, darkTrimMat);
+          wf.rotation.y = Math.PI / 2;
+          wf.position.set(xSign * (w * 0.5 + 0.04), wy, wz);
+          bGroup.add(wf);
+          const wg = new THREE.Mesh(winGeo, wMat);
           wg.rotation.y = Math.PI / 2;
-          wg.position.set(xSign * (w * 0.5 + 0.06), wy, wz);
+          wg.position.set(xSign * (w * 0.5 + 0.07), wy, wz);
           bGroup.add(wg);
         }
       }
     }
 
-    // Style-specific architectural crown & details
+    // Style-specific architectural crown & snow blankets
     const topY = 0.65 + h + 0.35;
+    const corniceSnowRim = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w + 0.54, 0.18, d + 0.54)), snowMat);
+    corniceSnowRim.position.y = topY + 0.08;
+    bGroup.add(corniceSnowRim);
+
     if (cfg.style === 'hotel') {
       const mansard = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(w * 0.42, w * 0.58, 2.8, 4)),
@@ -865,6 +1047,15 @@ export function buildCityWorld(): CityWorldResult {
       mansard.scale.set(1.18, 1, d / w);
       mansard.position.y = topY + 1.35;
       bGroup.add(mansard);
+
+      const mansardSnow = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(w * 0.39, w * 0.55, 2.1, 4)),
+        snowMat,
+      );
+      mansardSnow.rotation.y = Math.PI / 4;
+      mansardSnow.scale.set(1.16, 1, d / w);
+      mansardSnow.position.y = topY + 1.92;
+      bGroup.add(mansardSnow);
 
       const hotelSignTex = trackTex(createSignTexture('GRAND HÔTEL', 'CARAMEL PALACE', '#4a044e', '#fde047'));
       const hotelSignMat = trackMat(
@@ -879,13 +1070,19 @@ export function buildCityWorld(): CityWorldResult {
       signBoard.position.set(0, 4.9, d * 0.5 + 0.25);
       bGroup.add(signBoard);
     } else if (cfg.style === 'cinema') {
-      // Art Deco stepped crown + glowing marquee
+      // Art Deco stepped crown + snow layers + glowing marquee
       const step1 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.72, 1.8, d * 0.85)), roofMat);
       step1.position.y = topY + 0.9;
       bGroup.add(step1);
+      const step1Snow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.74, 0.22, d * 0.87)), snowMat);
+      step1Snow.position.y = topY + 1.88;
+      bGroup.add(step1Snow);
       const step2 = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.42, 1.6, d * 0.55)), accentMat);
       step2.position.y = topY + 2.4;
       bGroup.add(step2);
+      const step2Snow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.45, 0.22, d * 0.58)), snowMat);
+      step2Snow.position.y = topY + 3.28;
+      bGroup.add(step2Snow);
 
       const cinTex = trackTex(createSignTexture('CINÉMA PALACE', 'SOIRÉE SUCRÉE', '#1e1b4b', '#fbbf24'));
       const cinMat = trackMat(
@@ -900,7 +1097,7 @@ export function buildCityWorld(): CityWorldResult {
       marq.position.set(0, 4.9, d * 0.5 + 0.22);
       bGroup.add(marq);
     } else if (cfg.style === 'bank') {
-      // Classical columns + triangular pediment + gilded dome
+      // Classical columns + triangular pediment + gilded dome with snow cap
       const pedColGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 5.2, 8));
       for (const cx of [-3.6, -1.6, 1.6, 3.6]) {
         const col = new THREE.Mesh(pedColGeo, creamStoneMat);
@@ -910,9 +1107,15 @@ export function buildCityWorld(): CityWorldResult {
       const porchRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.6, 0.6, 1.6)), creamStoneMat);
       porchRoof.position.set(0, 6.0, d * 0.5 + 0.65);
       bGroup.add(porchRoof);
+      const porchSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(8.8, 0.24, 1.72)), snowMat);
+      porchSnow.position.set(0, 6.4, d * 0.5 + 0.65);
+      bGroup.add(porchSnow);
       const dome = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(2.6, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)), accentMat);
       dome.position.y = topY;
       bGroup.add(dome);
+      const domeSnow = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(2.65, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.34)), snowMat);
+      domeSnow.position.y = topY + 0.08;
+      bGroup.add(domeSnow);
       const bankTex = trackTex(createSignTexture('BANQUE', 'TRÉSOR DES BONBONS', '#1e3a8a', '#fde047'));
       const bankMat = trackMat(
         new THREE.MeshStandardMaterial({
@@ -926,10 +1129,14 @@ export function buildCityWorld(): CityWorldResult {
       sign.position.set(0, 7.2, d * 0.5 + 0.25);
       bGroup.add(sign);
     } else if (cfg.style === 'clocktower') {
-      // Tall upper belfry + 4 illuminated clock faces + tall pyramidal spire
+      // Tall upper belfry + 4 illuminated clock faces + snowy pyramidal spire
       const belfry = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.72, 4.4, d * 0.72)), creamStoneMat);
       belfry.position.y = topY + 2.2;
       bGroup.add(belfry);
+
+      const belfrySnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.78, 0.24, d * 0.78)), snowMat);
+      belfrySnow.position.y = topY + 4.48;
+      bGroup.add(belfrySnow);
 
       const clockGeo = trackGeo(new THREE.CircleGeometry(1.55, 16));
       const clockPlacements = [
@@ -950,11 +1157,91 @@ export function buildCityWorld(): CityWorldResult {
       spire.position.y = topY + 7.0;
       bGroup.add(spire);
 
+      const spireSnow = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(w * 0.45, 4.2, 4)), snowMat);
+      spireSnow.rotation.y = Math.PI / 4;
+      spireSnow.position.y = topY + 7.55;
+      bGroup.add(spireSnow);
+
       const finial = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.5, 0)), accentMat);
-      finial.position.y = topY + 9.8;
+      finial.position.y = topY + 9.85;
       bGroup.add(finial);
+    } else if (cfg.style === 'chalet') {
+      // Alpine snowy chalet: warm timber beams + overhanging pitched snowy roof + snowy chimney + sign
+      const beamH = h * 0.85;
+      for (const bx of [-w * 0.38, 0, w * 0.38]) {
+        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.34, beamH, 0.2)), woodBenchMat);
+        beam.position.set(bx, 0.65 + beamH * 0.5, d * 0.5 + 0.06);
+        bGroup.add(beam);
+      }
+      const chaletRoof = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(Math.max(w, d) * 0.74, 3.6, 4)),
+        roofMat,
+      );
+      chaletRoof.rotation.y = Math.PI / 4;
+      chaletRoof.scale.set((w * 1.08) / Math.max(w, d), 1, (d * 1.08) / Math.max(w, d));
+      chaletRoof.position.y = topY + 1.8;
+      bGroup.add(chaletRoof);
+
+      const chaletSnow = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(Math.max(w, d) * 0.71, 3.2, 4)),
+        snowMat,
+      );
+      chaletSnow.rotation.y = Math.PI / 4;
+      chaletSnow.scale.set((w * 1.06) / Math.max(w, d), 1, (d * 1.06) / Math.max(w, d));
+      chaletSnow.position.y = topY + 2.15;
+      bGroup.add(chaletSnow);
+
+      const chimney = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 2.0, 1.0)), curbMat);
+      chimney.position.set(-w * 0.24, topY + 1.8, -d * 0.16);
+      bGroup.add(chimney);
+      const chimneySnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.18, 0.24, 1.18)), snowMat);
+      chimneySnow.position.set(-w * 0.24, topY + 2.86, -d * 0.16);
+      bGroup.add(chimneySnow);
+
+      const chTex = trackTex(createSignTexture(cfg.name.toUpperCase(), 'CHALET DE NOËL', '#451a03', '#fef08a'));
+      const chMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: chTex,
+          emissiveMap: chTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.62,
+        }),
+      );
+      const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(4.8, 1.2)), chMat);
+      sign.position.set(0, 4.9, d * 0.5 + 0.24);
+      bGroup.add(sign);
+    } else if (cfg.style === 'toyshop') {
+      // Peppermint pillars + tiered festive candy crown + glowing golden rooftop gift star
+      for (const px of [-w * 0.42, w * 0.42]) {
+        const pillar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, h, 8)), festiveRedMat);
+        pillar.position.set(px, 0.65 + h * 0.5, d * 0.5 + 0.08);
+        bGroup.add(pillar);
+      }
+      const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.8, 1.5, d * 0.8)), roofMat);
+      crown.position.y = topY + 0.75;
+      bGroup.add(crown);
+      const crownSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w * 0.84, 0.24, d * 0.84)), snowMat);
+      crownSnow.position.y = topY + 1.58;
+      bGroup.add(crownSnow);
+
+      const starTop = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 0)), twinkleGoldMat);
+      starTop.position.y = topY + 2.75;
+      bGroup.add(starTop);
+
+      const toyTex = trackTex(createSignTexture(cfg.name.toUpperCase(), 'ATELIER & CADEAUX', '#881337', '#fde047'));
+      const toyMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: toyTex,
+          emissiveMap: toyTex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.7,
+        }),
+      );
+      const sign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.0, 1.28)), toyMat);
+      sign.position.set(0, 4.9, d * 0.5 + 0.24);
+      bGroup.add(sign);
     } else {
-      // Pitched low-poly hipped roof + chimney (bakery & townhouse)
+      // Pitched low-poly hipped roof + snow cap + chimney (bakery & townhouse)
       const roof = new THREE.Mesh(
         trackGeo(new THREE.ConeGeometry(Math.max(w, d) * 0.68, 3.0, 4)),
         roofMat,
@@ -964,9 +1251,22 @@ export function buildCityWorld(): CityWorldResult {
       roof.position.y = topY + 1.5;
       bGroup.add(roof);
 
+      const roofSnow = new THREE.Mesh(
+        trackGeo(new THREE.ConeGeometry(Math.max(w, d) * 0.64, 2.65, 4)),
+        snowMat,
+      );
+      roofSnow.rotation.y = Math.PI / 4;
+      roofSnow.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
+      roofSnow.position.y = topY + 1.84;
+      bGroup.add(roofSnow);
+
       const chimney = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.95, 1.8, 0.95)), curbMat);
       chimney.position.set(w * 0.22, topY + 1.5, -d * 0.16);
       bGroup.add(chimney);
+
+      const chimneySnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.22, 1.1)), snowMat);
+      chimneySnow.position.set(w * 0.22, topY + 2.48, -d * 0.16);
+      bGroup.add(chimneySnow);
 
       if (cfg.style === 'bakery') {
         const bakTex = trackTex(createSignTexture(cfg.name.toUpperCase(), 'CONFISERIES FRAÎCHES', '#881337', '#fef08a'));
@@ -991,15 +1291,24 @@ export function buildCityWorld(): CityWorldResult {
     buildLowPolyBuilding(b);
   }
 
-  // --- 7. Low-Poly Trees (Tiered Cones + Planter Rings) ---
+  // --- 7. Low-Poly Christmas Pine Trees (Snow Caps + Glowing Garlands + Ornaments + Stars) ---
   const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.34, 1.8, 7));
   const foliageCone1Geo = trackGeo(new THREE.ConeGeometry(1.45, 2.2, 7));
   const foliageCone2Geo = trackGeo(new THREE.ConeGeometry(1.12, 1.8, 7));
   const foliageCone3Geo = trackGeo(new THREE.ConeGeometry(0.76, 1.3, 7));
+  const snowCap1Geo = trackGeo(new THREE.ConeGeometry(1.25, 1.35, 7));
+  const snowCap2Geo = trackGeo(new THREE.ConeGeometry(0.96, 1.15, 7));
+  const snowCap3Geo = trackGeo(new THREE.ConeGeometry(0.65, 0.9, 7));
+  const garlandRing1Geo = trackGeo(new THREE.TorusGeometry(1.18, 0.072, 6, 16));
+  const garlandRing2Geo = trackGeo(new THREE.TorusGeometry(0.92, 0.064, 6, 14));
+  const garlandRing3Geo = trackGeo(new THREE.TorusGeometry(0.62, 0.055, 6, 12));
+  const baubleGeo = trackGeo(new THREE.SphereGeometry(0.145, 7, 6));
+  const treeStarGeo = trackGeo(new THREE.OctahedronGeometry(0.24, 0));
   const planterGeo = trackGeo(new THREE.CylinderGeometry(0.75, 0.82, 0.24, 8));
 
   const foliageMats = new Map<number, THREE.MeshStandardMaterial>();
-  for (const t of CITY_TREES) {
+  for (let ti = 0; ti < CITY_TREES.length; ti++) {
+    const t = CITY_TREES[ti];
     let fMat = foliageMats.get(t.tint);
     if (!fMat) {
       fMat = trackMat(
@@ -1026,25 +1335,73 @@ export function buildCityWorld(): CityWorldResult {
     c1.castShadow = true;
     tGroup.add(c1);
 
+    const s1 = new THREE.Mesh(snowCap1Geo, snowMat);
+    s1.position.y = 2.84;
+    tGroup.add(s1);
+
     const c2 = new THREE.Mesh(foliageCone2Geo, fMat);
     c2.position.y = 3.45;
     c2.rotation.y = 0.45;
     c2.castShadow = true;
     tGroup.add(c2);
 
+    const s2 = new THREE.Mesh(snowCap2Geo, snowMat);
+    s2.position.y = 3.8;
+    s2.rotation.y = 0.45;
+    tGroup.add(s2);
+
     const c3 = new THREE.Mesh(foliageCone3Geo, fMat);
     c3.position.y = 4.35;
     c3.rotation.y = 0.9;
     tGroup.add(c3);
 
+    const s3 = new THREE.Mesh(snowCap3Geo, snowMat);
+    s3.position.y = 4.58;
+    s3.rotation.y = 0.9;
+    tGroup.add(s3);
+
+    // Spiraling diagonal glowing garlands around the pine (below each snow cap)
+    const gar1 = new THREE.Mesh(garlandRing1Geo, ti % 2 === 0 ? twinkleGoldMat : twinkleRedMat);
+    gar1.position.y = 1.85;
+    gar1.rotation.set(Math.PI / 2 + 0.22, 0, ti * 0.5);
+    tGroup.add(gar1);
+
+    const gar2 = new THREE.Mesh(garlandRing2Geo, ti % 2 === 0 ? twinkleRedMat : twinkleCyanMat);
+    gar2.position.y = 2.94;
+    gar2.rotation.set(Math.PI / 2 - 0.22, 0, ti * 0.5 + 1.1);
+    tGroup.add(gar2);
+
+    const gar3 = new THREE.Mesh(garlandRing3Geo, ti % 2 === 0 ? twinkleCyanMat : twinkleGoldMat);
+    gar3.position.y = 3.92;
+    gar3.rotation.set(Math.PI / 2 + 0.2, 0, ti * 0.5 + 2.2);
+    tGroup.add(gar3);
+
+    // Colored glowing baubles
+    for (let bi = 0; bi < 6; bi++) {
+      const ang = (bi / 6) * Math.PI * 2 + ti * 0.7;
+      const tier2 = bi >= 3;
+      const rad = tier2 ? 0.94 : 1.24;
+      const by = tier2 ? 2.92 : 1.82;
+      const bulb = new THREE.Mesh(baubleGeo, twinkleMats[(bi + ti) % twinkleMats.length]);
+      bulb.position.set(Math.cos(ang) * rad, by, Math.sin(ang) * rad);
+      tGroup.add(bulb);
+    }
+
+    // Golden star topper
+    const star = new THREE.Mesh(treeStarGeo, twinkleGoldMat);
+    star.position.y = 5.14;
+    tGroup.add(star);
+
     group.add(tGroup);
   }
 
-  // --- 8. Victorian Streetlamps (Zero PointLights — Emissive Lanterns) ---
+  // --- 8. Victorian Streetlamps (Festive Mini Wreaths + Emissive Lanterns) ---
   const lampBaseGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.28, 0.55, 8));
   const lampPoleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 3.6, 8));
   const lampHeadGeo = trackGeo(new THREE.OctahedronGeometry(0.34, 0));
   const lampCapGeo = trackGeo(new THREE.ConeGeometry(0.38, 0.28, 6));
+  const lampWreathGeo = trackGeo(new THREE.TorusGeometry(0.22, 0.06, 6, 10));
+  const lampBowGeo = trackGeo(new THREE.BoxGeometry(0.18, 0.11, 0.1));
 
   for (const lamp of CITY_LAMPS) {
     const lGroup = new THREE.Group();
@@ -1057,6 +1414,14 @@ export function buildCityWorld(): CityWorldResult {
     const pole = new THREE.Mesh(lampPoleGeo, darkTrimMat);
     pole.position.y = 2.1;
     lGroup.add(pole);
+
+    const wreath = new THREE.Mesh(lampWreathGeo, festiveGreenMat);
+    wreath.position.set(0, 3.45, 0.12);
+    lGroup.add(wreath);
+
+    const bow = new THREE.Mesh(lampBowGeo, festiveRedMat);
+    bow.position.set(0, 3.22, 0.16);
+    lGroup.add(bow);
 
     const collar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 8)), goldMat);
     collar.position.y = 3.85;
@@ -1073,9 +1438,10 @@ export function buildCityWorld(): CityWorldResult {
     group.add(lGroup);
   }
 
-  // --- 9. Park Benches & Bistro Café Terrace Tables ---
+  // --- 9. Park Benches & Bistro Café Terrace Tables (Snow-Dusted) ---
   const benchSeatGeo = trackGeo(new THREE.BoxGeometry(2.1, 0.12, 0.65));
   const benchBackGeo = trackGeo(new THREE.BoxGeometry(2.1, 0.52, 0.12));
+  const benchSnowGeo = trackGeo(new THREE.BoxGeometry(2.12, 0.1, 0.18));
   const benchLegGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.45, 0.6));
 
   for (const bench of CITY_BENCHES) {
@@ -1092,6 +1458,10 @@ export function buildCityWorld(): CityWorldResult {
     back.rotation.x = -0.14;
     bnGroup.add(back);
 
+    const backSnow = new THREE.Mesh(benchSnowGeo, snowMat);
+    backSnow.position.set(0, 1.07, -0.3);
+    bnGroup.add(backSnow);
+
     for (const lx of [-0.82, 0.82]) {
       const leg = new THREE.Mesh(benchLegGeo, darkTrimMat);
       leg.position.set(lx, 0.225, 0);
@@ -1102,6 +1472,7 @@ export function buildCityWorld(): CityWorldResult {
   }
 
   const parasolColors = [0xe11d48, 0xf59e0b, 0x0ea5e9];
+  const parasolSnowGeo = trackGeo(new THREE.ConeGeometry(1.3, 0.55, 8));
   CITY_CAFE_TABLES.forEach((ct, idx) => {
     const cGroup = new THREE.Group();
     cGroup.position.set(ct.x, 0.08, ct.z);
@@ -1129,6 +1500,10 @@ export function buildCityWorld(): CityWorldResult {
     umbrella.position.y = 2.65;
     cGroup.add(umbrella);
 
+    const umbrellaSnow = new THREE.Mesh(parasolSnowGeo, snowMat);
+    umbrellaSnow.position.y = 2.74;
+    cGroup.add(umbrellaSnow);
+
     for (const cx of [-0.95, 0.95]) {
       const chair = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.25, 0.22, 0.46, 8)), woodBenchMat);
       chair.position.set(cx, 0.23, 0);
@@ -1138,9 +1513,393 @@ export function buildCityWorld(): CityWorldResult {
     group.add(cGroup);
   });
 
-  // --- 10. Distant Perimeter Low-Poly Hills & Skyline Backdrop ---
+  // --- 9B. Christmas Special Landmarks (Grands Sapins, Cadeaux, Bonhommes de Neige, Sucres d'Orge) ---
+  const addGiftBox = (
+    parent: THREE.Object3D,
+    gx: number,
+    gy: number,
+    gz: number,
+    bw: number,
+    bh: number,
+    bd: number,
+    boxMat: THREE.Material,
+    ribbonMat: THREE.Material,
+    ry = 0,
+  ) => {
+    const gift = new THREE.Group();
+    gift.position.set(gx, gy, gz);
+    gift.rotation.y = ry;
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw, bh, bd)), boxMat);
+    body.position.y = bh * 0.5;
+    body.castShadow = true;
+    gift.add(body);
+    const ribA = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw + 0.04, bh + 0.04, bd * 0.2)), ribbonMat);
+    ribA.position.y = bh * 0.5;
+    gift.add(ribA);
+    const ribB = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw * 0.2, bh + 0.04, bd + 0.04)), ribbonMat);
+    ribB.position.y = bh * 0.5;
+    gift.add(ribB);
+    const bow = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(bw * 0.22, 0)), ribbonMat);
+    bow.position.y = bh + bw * 0.14;
+    gift.add(bow);
+    parent.add(gift);
+  };
+
+  // Gift clusters flanking Casino Portico steps (out of doorway path)
+  const giftBoxBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45, flatShading: true }));
+  const giftBoxPurpleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.45, flatShading: true }));
+  const giftBoxMats = [festiveRedMat, giftBoxBlueMat, festiveGreenMat, giftBoxPurpleMat];
+  const giftRibMats = [goldMat, snowMat, festiveRedMat];
+
+  for (const side of [-1, 1]) {
+    addGiftBox(group, side * 7.6, 0.09, 39.0, 0.82, 0.68, 0.82, festiveRedMat, goldMat, side * 0.2);
+    addGiftBox(group, side * 8.45, 0.09, 39.4, 0.62, 0.54, 0.62, giftBoxBlueMat, snowMat, -side * 0.35);
+    addGiftBox(group, side * 7.85, 0.77, 39.05, 0.48, 0.42, 0.48, festiveGreenMat, festiveRedMat, 0.4);
+  }
+
+  // 2 Grand Royal Illuminated Christmas Trees + Present Piles
+  const grandStars: THREE.Mesh[] = [];
+  for (let gi = 0; gi < CHRISTMAS_GRAND_TREES.length; gi++) {
+    const gt = CHRISTMAS_GRAND_TREES[gi];
+    const gTree = new THREE.Group();
+    gTree.position.set(gt.x, 0.09, gt.z);
+    gTree.scale.setScalar(gt.scale);
+
+    const pot = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.15, 1.35, 0.62, 8)), festiveRedMat);
+    pot.position.y = 0.31;
+    gTree.add(pot);
+    const potRim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.25, 1.25, 0.16, 8)), goldMat);
+    potRim.position.y = 0.65;
+    gTree.add(potRim);
+
+    const gTrunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.32, 0.45, 1.4, 7)), trunkMat);
+    gTrunk.position.y = 1.1;
+    gTree.add(gTrunk);
+
+    const tierSpecs: Array<{ r: number; h: number; y: number; rot: number }> = [
+      { r: 2.25, h: 2.4, y: 2.2, rot: 0 },
+      { r: 1.82, h: 2.0, y: 3.45, rot: 0.4 },
+      { r: 1.36, h: 1.65, y: 4.6, rot: 0.8 },
+      { r: 0.9, h: 1.35, y: 5.65, rot: 1.2 },
+    ];
+    for (let ti = 0; ti < tierSpecs.length; ti++) {
+      const ts = tierSpecs[ti];
+      const pine = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(ts.r, ts.h, 8)), festiveGreenMat);
+      pine.position.y = ts.y;
+      pine.rotation.y = ts.rot;
+      pine.castShadow = true;
+      gTree.add(pine);
+
+      const snowCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(ts.r * 0.86, ts.h * 0.62, 8)), snowMat);
+      snowCap.position.y = ts.y + ts.h * 0.24;
+      snowCap.rotation.y = ts.rot;
+      gTree.add(snowCap);
+
+      if (ti < 4) {
+        const gRing = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(ts.r * 0.82, 0.095, 7, 18)),
+          twinkleMats[(ti + gi) % 3],
+        );
+        gRing.position.y = ts.y - ts.h * 0.26;
+        gRing.rotation.set(Math.PI / 2 + (ti % 2 === 0 ? 0.2 : -0.2), 0, ti * 0.8);
+        gTree.add(gRing);
+      }
+
+      for (let oi = 0; oi < 4; oi++) {
+        const oa = (oi / 4) * Math.PI * 2 + ti * 0.55;
+        const orn = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.17, 7, 6)), twinkleMats[(oi + ti) % twinkleMats.length]);
+        orn.position.set(Math.cos(oa) * (ts.r * 0.88), ts.y - ts.h * 0.24, Math.sin(oa) * (ts.r * 0.88));
+        gTree.add(orn);
+      }
+    }
+
+    const gStar = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.42, 0)), twinkleGoldMat);
+    gStar.position.y = 6.72;
+    gTree.add(gStar);
+    grandStars.push(gStar);
+
+    // 5 colorful gifts around tree base (radius <= 1.25m, inside 1.45m obstacle footprint)
+    for (let p = 0; p < 5; p++) {
+      const pa = (p / 5) * Math.PI * 2 + 0.3;
+      const dist = 1.05;
+      addGiftBox(
+        gTree,
+        Math.cos(pa) * dist,
+        0,
+        Math.sin(pa) * dist,
+        0.58,
+        0.48 + (p % 2) * 0.14,
+        0.58,
+        giftBoxMats[(p + gi) % giftBoxMats.length],
+        giftRibMats[p % giftRibMats.length],
+        pa,
+      );
+    }
+
+    group.add(gTree);
+  }
+
+  // 4 Cheerful Low-Poly Snowmen
+  const snowmenGroups: Array<{ group: THREE.Group; baseY: number; phase: number }> = [];
+  const snowBody1Geo = trackGeo(new THREE.SphereGeometry(0.58, 10, 8));
+  const snowBody2Geo = trackGeo(new THREE.SphereGeometry(0.42, 10, 8));
+  const snowHeadGeo = trackGeo(new THREE.SphereGeometry(0.29, 10, 8));
+  const carrotNoseGeo = trackGeo(new THREE.ConeGeometry(0.06, 0.32, 6));
+  carrotNoseGeo.rotateX(Math.PI / 2);
+  const hatBrimGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 10));
+  const hatCrownGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.24, 0.38, 10));
+  const hatBandGeo = trackGeo(new THREE.CylinderGeometry(0.25, 0.25, 0.09, 10));
+  const scarfRingGeo = trackGeo(new THREE.TorusGeometry(0.27, 0.075, 6, 12));
+  const scarfTailGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.42, 0.07));
+  const coalDotGeo = trackGeo(new THREE.SphereGeometry(0.045, 6, 5));
+  const twigArmGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.04, 0.56, 5));
+
+  for (let si = 0; si < CHRISTMAS_SNOWMEN.length; si++) {
+    const sm = CHRISTMAS_SNOWMEN[si];
+    const sGroup = new THREE.Group();
+    sGroup.position.set(sm.x, 0.09, sm.z);
+    sGroup.rotation.y = sm.rotationY;
+
+    const b1 = new THREE.Mesh(snowBody1Geo, snowMat);
+    b1.position.y = 0.52;
+    b1.castShadow = true;
+    sGroup.add(b1);
+
+    const b2 = new THREE.Mesh(snowBody2Geo, snowMat);
+    b2.position.y = 1.24;
+    b2.castShadow = true;
+    sGroup.add(b2);
+
+    const head = new THREE.Mesh(snowHeadGeo, snowMat);
+    head.position.y = 1.78;
+    head.castShadow = true;
+    sGroup.add(head);
+
+    const nose = new THREE.Mesh(carrotNoseGeo, carrotMat);
+    nose.position.set(0, 1.78, 0.34);
+    sGroup.add(nose);
+
+    for (const ex of [-0.1, 0.1]) {
+      const eye = new THREE.Mesh(coalDotGeo, coalMat);
+      eye.position.set(ex, 1.87, 0.25);
+      sGroup.add(eye);
+    }
+    for (let bi = 0; bi < 3; bi++) {
+      const btn = new THREE.Mesh(coalDotGeo, coalMat);
+      btn.position.set(0, 1.06 + bi * 0.17, 0.4);
+      sGroup.add(btn);
+    }
+
+    const scarfMat = si % 2 === 0 ? festiveRedMat : festiveGreenMat;
+    const scarf = new THREE.Mesh(scarfRingGeo, scarfMat);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 1.54;
+    sGroup.add(scarf);
+    const tail = new THREE.Mesh(scarfTailGeo, scarfMat);
+    tail.position.set(0.18, 1.32, 0.26);
+    tail.rotation.z = -0.22;
+    sGroup.add(tail);
+
+    const brim = new THREE.Mesh(hatBrimGeo, coalMat);
+    brim.position.y = 2.02;
+    sGroup.add(brim);
+    const hatBand = new THREE.Mesh(hatBandGeo, festiveRedMat);
+    hatBand.position.y = 2.09;
+    sGroup.add(hatBand);
+    const hatTop = new THREE.Mesh(hatCrownGeo, coalMat);
+    hatTop.position.y = 2.24;
+    sGroup.add(hatTop);
+
+    for (const side of [-1, 1]) {
+      const arm = new THREE.Mesh(twigArmGeo, trunkMat);
+      arm.position.set(side * 0.56, 1.32, 0);
+      arm.rotation.z = side * 0.95;
+      sGroup.add(arm);
+    }
+
+    group.add(sGroup);
+    snowmenGroups.push({ group: sGroup, baseY: 0.09, phase: si * 1.4 });
+  }
+
+  // 6 Giant Striped Candy Canes (Sucres d'Orge Géants)
+  const caneMoundGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.58, 0.18, 10));
+  const caneShaftGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 2.05, 10));
+  const caneBandGeo = trackGeo(new THREE.CylinderGeometry(0.148, 0.148, 0.24, 10));
+  const caneHookGeo = trackGeo(new THREE.TorusGeometry(0.32, 0.14, 8, 12, Math.PI));
+  const caneHookStripeGeo = trackGeo(new THREE.TorusGeometry(0.32, 0.146, 8, 6, Math.PI * 0.28));
+
+  for (const cc of CHRISTMAS_CANDY_CANES) {
+    const caneGroup = new THREE.Group();
+    caneGroup.position.set(cc.x, 0.08, cc.z);
+    caneGroup.rotation.y = cc.rotationY;
+
+    const mound = new THREE.Mesh(caneMoundGeo, snowMat);
+    mound.position.y = 0.09;
+    caneGroup.add(mound);
+
+    const shaft = new THREE.Mesh(caneShaftGeo, snowMat);
+    shaft.position.y = 1.1;
+    shaft.castShadow = true;
+    caneGroup.add(shaft);
+
+    for (let sy = 0.35; sy <= 1.85; sy += 0.5) {
+      const band = new THREE.Mesh(caneBandGeo, festiveRedMat);
+      band.position.y = sy;
+      caneGroup.add(band);
+    }
+
+    const hook = new THREE.Mesh(caneHookGeo, snowMat);
+    hook.position.set(0.32, 2.12, 0);
+    hook.castShadow = true;
+    caneGroup.add(hook);
+
+    const hookStripe1 = new THREE.Mesh(caneHookStripeGeo, festiveRedMat);
+    hookStripe1.position.set(0.32, 2.12, 0);
+    hookStripe1.rotation.z = 0.35;
+    caneGroup.add(hookStripe1);
+
+    const hookStripe2 = new THREE.Mesh(caneHookStripeGeo, festiveRedMat);
+    hookStripe2.position.set(0.32, 2.12, 0);
+    hookStripe2.rotation.z = 1.8;
+    caneGroup.add(hookStripe2);
+
+    group.add(caneGroup);
+  }
+
+  // --- 9C. Grande Patinoire de Noël (ICE_RINK_BOUNDS: [-118, -104] x [112, 136]) ---
+  const rinkGroup = new THREE.Group();
+  const iceMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0369a1,
+      emissiveIntensity: 0.28,
+      roughness: 0.08,
+      metalness: 0.35,
+    }),
+  );
+  const rinkW = ICE_RINK_BOUNDS.maxX - ICE_RINK_BOUNDS.minX;
+  const rinkD = ICE_RINK_BOUNDS.maxZ - ICE_RINK_BOUNDS.minZ;
+  const iceSlab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rinkW - 0.6, 0.03, rinkD - 0.6)), iceMat);
+  iceSlab.position.set(ICE_RINK_BOUNDS.centerX, 0.092, ICE_RINK_BOUNDS.centerZ);
+  iceSlab.receiveShadow = true;
+  rinkGroup.add(iceSlab);
+
+  const iceCenterLine = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(rinkW - 0.9, 0.26)), festiveRedMat);
+  iceCenterLine.rotation.x = -Math.PI / 2;
+  iceCenterLine.position.set(ICE_RINK_BOUNDS.centerX, 0.109, ICE_RINK_BOUNDS.centerZ);
+  rinkGroup.add(iceCenterLine);
+
+  const iceBlueLineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35 }));
+  for (const lz of [ICE_RINK_BOUNDS.centerZ - 4.4, ICE_RINK_BOUNDS.centerZ + 4.4]) {
+    const blueLine = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(rinkW - 0.9, 0.22)), iceBlueLineMat);
+    blueLine.rotation.x = -Math.PI / 2;
+    blueLine.position.set(ICE_RINK_BOUNDS.centerX, 0.109, lz);
+    rinkGroup.add(blueLine);
+  }
+
+  const iceCenterRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(2.4, 2.75, 24)), goldMat);
+  iceCenterRing.rotation.x = -Math.PI / 2;
+  iceCenterRing.position.set(ICE_RINK_BOUNDS.centerX, 0.111, ICE_RINK_BOUNDS.centerZ);
+  rinkGroup.add(iceCenterRing);
+
+  const addRinkBoard = (bx: number, bz: number, bw: number, bd: number) => {
+    const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw, 0.85, bd)), woodBenchMat);
+    board.position.set(bx, 0.505, bz);
+    board.castShadow = true;
+    rinkGroup.add(board);
+    const railSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(bw + 0.08, 0.16, bd + 0.08)), snowMat);
+    railSnow.position.set(bx, 1.0, bz);
+    rinkGroup.add(railSnow);
+  };
+  // Boards match CITY_STATIC_OBSTACLES openings (N/S x in [-113.2, -108.8], E z in [120.4, 127.6])
+  addRinkBoard(-115.6, ICE_RINK_BOUNDS.minZ, 4.8, 0.36);
+  addRinkBoard(-106.4, ICE_RINK_BOUNDS.minZ, 4.8, 0.36);
+  addRinkBoard(-115.6, ICE_RINK_BOUNDS.maxZ, 4.8, 0.36);
+  addRinkBoard(-106.4, ICE_RINK_BOUNDS.maxZ, 4.8, 0.36);
+  addRinkBoard(ICE_RINK_BOUNDS.minX, ICE_RINK_BOUNDS.centerZ, 0.36, rinkD);
+  addRinkBoard(ICE_RINK_BOUNDS.maxX, 116.2, 0.36, 8.4);
+  addRinkBoard(ICE_RINK_BOUNDS.maxX, 131.8, 0.36, 8.4);
+
+  // Corner light poles + festive overhead garland string over the ice
+  const rinkPoleGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.15, 4.6, 8));
+  const rinkCorners: Array<[number, number]> = [
+    [ICE_RINK_BOUNDS.minX, ICE_RINK_BOUNDS.minZ],
+    [ICE_RINK_BOUNDS.maxX, ICE_RINK_BOUNDS.minZ],
+    [ICE_RINK_BOUNDS.minX, ICE_RINK_BOUNDS.maxZ],
+    [ICE_RINK_BOUNDS.maxX, ICE_RINK_BOUNDS.maxZ],
+  ];
+  for (const [rx, rz] of rinkCorners) {
+    const pole = new THREE.Mesh(rinkPoleGeo, darkTrimMat);
+    pole.position.set(rx, 2.38, rz);
+    rinkGroup.add(pole);
+    const orb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.24, 8, 6)), lanternGlowMat);
+    orb.position.set(rx, 4.72, rz);
+    rinkGroup.add(orb);
+  }
+  const rinkBulbGeo = trackGeo(new THREE.SphereGeometry(0.13, 7, 6));
+  for (let i = 1; i <= 7; i++) {
+    const t = i / 8;
+    const sag = Math.sin(t * Math.PI) * 0.85;
+    const b1 = new THREE.Mesh(rinkBulbGeo, twinkleMats[i % twinkleMats.length]);
+    b1.position.set(
+      THREE.MathUtils.lerp(ICE_RINK_BOUNDS.minX, ICE_RINK_BOUNDS.maxX, t),
+      4.65 - sag,
+      THREE.MathUtils.lerp(ICE_RINK_BOUNDS.minZ, ICE_RINK_BOUNDS.maxZ, t),
+    );
+    rinkGroup.add(b1);
+    const b2 = new THREE.Mesh(rinkBulbGeo, twinkleMats[(i + 2) % twinkleMats.length]);
+    b2.position.set(
+      THREE.MathUtils.lerp(ICE_RINK_BOUNDS.maxX, ICE_RINK_BOUNDS.minX, t),
+      4.65 - sag,
+      THREE.MathUtils.lerp(ICE_RINK_BOUNDS.minZ, ICE_RINK_BOUNDS.maxZ, t),
+    );
+    rinkGroup.add(b2);
+  }
+  group.add(rinkGroup);
+
+  // --- 9D. Marché de Noël Wooden Chalet Stalls (Place du Marché de Noël) ---
+  for (let mi = 0; mi < CHRISTMAS_MARKET_STALLS.length; mi++) {
+    const st = CHRISTMAS_MARKET_STALLS[mi];
+    const sGroup = new THREE.Group();
+    sGroup.position.set(st.x, 0.09, st.z);
+    sGroup.rotation.y = st.rotationY;
+
+    const cabin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.9, 2.2, 1.5)), woodBenchMat);
+    cabin.position.y = 1.1;
+    cabin.castShadow = true;
+    sGroup.add(cabin);
+
+    const counter = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.1, 0.2, 0.65)), creamStoneMat);
+    counter.position.set(0, 0.95, 0.88);
+    sGroup.add(counter);
+
+    const awningMat = trackMat(new THREE.MeshStandardMaterial({ color: st.awningColor, roughness: 0.65, flatShading: true }));
+    const stallRoof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.35, 1.1, 4)), awningMat);
+    stallRoof.rotation.y = Math.PI / 4;
+    stallRoof.scale.set(1.08, 1, 0.72);
+    stallRoof.position.set(0, 2.72, 0.15);
+    sGroup.add(stallRoof);
+
+    const stallSnow = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.22, 0.92, 4)), snowMat);
+    stallSnow.rotation.y = Math.PI / 4;
+    stallSnow.scale.set(1.06, 1, 0.7);
+    stallSnow.position.set(0, 2.9, 0.15);
+    sGroup.add(stallSnow);
+
+    for (const lx of [-1.2, 1.2]) {
+      const bulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.11, 7, 6)), twinkleMats[(mi + (lx > 0 ? 0 : 1)) % twinkleMats.length]);
+      bulb.position.set(lx, 2.15, 0.92);
+      sGroup.add(bulb);
+    }
+    addGiftBox(sGroup, -0.75, 1.05, 0.9, 0.34, 0.28, 0.34, festiveRedMat, goldMat, 0.2);
+    addGiftBox(sGroup, 0.72, 1.05, 0.88, 0.3, 0.32, 0.3, giftBoxBlueMat, snowMat, -0.25);
+
+    group.add(sGroup);
+  }
+
+  // --- 10. Distant Perimeter Snowy Hills & Skyline Backdrop (pushed cleanly outside expanded city) ---
   const hillMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x162a27, roughness: 0.95, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0xdbe8f6, roughness: 0.92, flatShading: true }),
   );
   const backdropWallMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x262e49, roughness: 0.88, flatShading: true }),
@@ -1149,32 +1908,42 @@ export function buildCityWorld(): CityWorldResult {
     new THREE.MeshStandardMaterial({ color: 0x181c30, roughness: 0.85, flatShading: true }),
   );
 
-  // Rolling low-poly hills beyond city edges (kept clear of the race circuit domain)
+  // Rolling low-poly snowy hills beyond expanded city, circuit & aerodrome edges
   const hillSpots = [
-    { x: -115, z: 135, r: 28, h: 14 },
-    { x: -100, z: 172, r: 26, h: 13 },
-    { x: 88, z: 208, r: 30, h: 14 },
-    { x: 105, z: 140, r: 30, h: 13 },
-    { x: -112, z: 65, r: 26, h: 12 },
-    { x: 112, z: 65, r: 26, h: 12 },
+    { x: -176, z: 42, r: 28, h: 14 },
+    { x: -176, z: 108, r: 28, h: 15 },
+    { x: -172, z: 172, r: 28, h: 14 },
+    { x: -120, z: -32, r: 26, h: 13 },
+    { x: -95, z: 206, r: 26, h: 14 },
+    { x: 56, z: 214, r: 28, h: 14 },
+    { x: 186, z: 142, r: 30, h: 15 },
+    { x: 184, z: 65, r: 28, h: 13 },
+    { x: 176, z: 206, r: 26, h: 13 },
   ];
   for (const hs of hillSpots) {
     const hill = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(hs.r, hs.h, 7)), hillMat);
     hill.position.set(hs.x, hs.h * 0.42, hs.z);
     hill.rotation.y = hs.x * 0.1;
     group.add(hill);
+
+    const hillSnowPeak = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(hs.r * 0.56, hs.h * 0.55, 7)), snowMat);
+    hillSnowPeak.position.set(hs.x, hs.h * 0.67, hs.z);
+    hillSnowPeak.rotation.y = hs.x * 0.1;
+    group.add(hillSnowPeak);
   }
 
-  // Distant low-poly skyline silhouettes south of the race circuit (clear of track & fences)
+  // Distant low-poly skyline silhouettes with snowy roofs
   const skylineBoxes = [
-    { x: -75, z: 200, w: 14, d: 10, h: 14 },
-    { x: -34, z: 202, w: 16, d: 11, h: 16 },
-    { x: 34, z: 202, w: 16, d: 11, h: 15 },
-    { x: 75, z: 200, w: 14, d: 10, h: 13 },
-    { x: -94, z: 64, w: 12, d: 16, h: 13 },
-    { x: -94, z: 96, w: 12, d: 16, h: 15 },
-    { x: 94, z: 64, w: 12, d: 16, h: 14 },
-    { x: 94, z: 96, w: 12, d: 16, h: 12 },
+    { x: -118, z: 204, w: 14, d: 10, h: 14 },
+    { x: -75, z: 204, w: 14, d: 10, h: 14 },
+    { x: -34, z: 204, w: 16, d: 11, h: 16 },
+    { x: 34, z: 204, w: 16, d: 11, h: 15 },
+    { x: 75, z: 204, w: 14, d: 10, h: 13 },
+    { x: -164, z: 22, w: 12, d: 16, h: 14 },
+    { x: -164, z: 66, w: 12, d: 16, h: 15 },
+    { x: -164, z: 116, w: 12, d: 16, h: 14 },
+    { x: 168, z: 66, w: 12, d: 16, h: 14 },
+    { x: 168, z: 116, w: 12, d: 16, h: 13 },
   ];
   for (const sb of skylineBoxes) {
     const sBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(sb.w, sb.h, sb.d)), backdropWallMat);
@@ -1184,6 +1953,10 @@ export function buildCityWorld(): CityWorldResult {
     sCap.rotation.y = Math.PI / 4;
     sCap.position.set(sb.x, sb.h + 1.6, sb.z);
     group.add(sCap);
+    const sSnowCap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(sb.w * 0.61, 2.5, 4)), snowMat);
+    sSnowCap.rotation.y = Math.PI / 4;
+    sSnowCap.position.set(sb.x, sb.h + 2.02, sb.z);
+    group.add(sSnowCap);
   }
 
   // --- 11. Walk-In Garage Candy Motors (x in [46, 62], z in [38.2, 48.6]) ---
@@ -1268,6 +2041,20 @@ export function buildCityWorld(): CityWorldResult {
   gRoof.position.set(54, 6.45, 43.4);
   gRoof.castShadow = true;
   garageGroup.add(gRoof);
+
+  const gRoofSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(17.4, 0.28, 11.6)), snowMat);
+  gRoofSnow.position.set(54, 6.86, 43.4);
+  garageGroup.add(gRoofSnow);
+
+  // Festive Christmas wreath & header lights on Garage front piers
+  for (const gx of [47.9, 60.1]) {
+    const gWreath = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.45, 0.12, 6, 12)), festiveGreenMat);
+    gWreath.position.set(gx, 4.95, 49.06);
+    garageGroup.add(gWreath);
+    const gBow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.32, 0.2, 0.14)), festiveRedMat);
+    gBow.position.set(gx, 4.5, 49.12);
+    garageGroup.add(gBow);
+  }
 
   // Illuminated "GARAGE · CANDY MOTORS" sign
   const gSignTex = trackTex(createSignTexture('GARAGE MOTORS', 'VENTE & ESSAI DE VOITURES', '#0c4a6e', '#fde047'));
@@ -1500,6 +2287,20 @@ export function buildCityWorld(): CityWorldResult {
       fJet.scale.set(pulse, 1, pulse);
       showcaseCar.root.rotation.y = elapsed * 0.55;
       bayHalo.scale.setScalar(1 + Math.sin(elapsed * 3.0) * 0.04);
+
+      twinkleGoldMat.emissiveIntensity = 1.25 + Math.sin(elapsed * 3.4) * 0.5;
+      twinkleRedMat.emissiveIntensity = 1.15 + Math.sin(elapsed * 3.4 + 1.6) * 0.5;
+      twinkleCyanMat.emissiveIntensity = 1.1 + Math.sin(elapsed * 3.4 + 3.2) * 0.45;
+      twinkleGreenMat.emissiveIntensity = 1.1 + Math.sin(elapsed * 3.4 + 4.7) * 0.45;
+
+      for (let i = 0; i < grandStars.length; i++) {
+        grandStars[i].rotation.y = elapsed * 1.15 + i;
+      }
+      for (let i = 0; i < snowmenGroups.length; i++) {
+        const sm = snowmenGroups[i];
+        sm.group.position.y = sm.baseY + Math.sin(elapsed * 2.4 + sm.phase) * 0.025;
+        sm.group.rotation.z = Math.sin(elapsed * 1.9 + sm.phase) * 0.04;
+      }
     },
     dispose() {
       showcaseCar.dispose();

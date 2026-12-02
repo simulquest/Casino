@@ -1,14 +1,18 @@
 import React from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Award,
   Car,
   Compass,
   Flag,
+  Flame,
   Gem,
   Gift,
   MapPin,
   MessageCircle,
   Pause,
+  Plane,
   RotateCcw,
   Shirt,
   Volume2,
@@ -19,7 +23,8 @@ import { BoothConfig, HiddenChestConfig, RESCUE_CANDIES } from '../game/config';
 import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
 import { getStreakBonusPct, getVipRank } from '../game/progression';
-import { CircuitNearState, DrivingHudState, MovementHudState, RaceHudState } from '../scene/CasinoEngine';
+import { AircraftKind } from '../game/vehiclePhysics';
+import { CircuitNearState, DrivingHudState, FlyingHudState, MovementHudState, RaceHudState } from '../scene/CasinoEngine';
 import { ShopConfig } from '../game/shop';
 import { CandyCoinIcon } from './CandyIcons';
 import { Minimap } from './Minimap';
@@ -41,6 +46,7 @@ interface GameHudProps {
   nearestNpc: NpcAgentState | null;
   nearGarage: boolean;
   drivingState: DrivingHudState;
+  flyingState: FlyingHudState;
   minimapSnapshot: MinimapSnapshot;
   modalOpen: boolean;
   muted: boolean;
@@ -55,6 +61,10 @@ interface GameHudProps {
   onOpenMap: () => void;
   onOpenGarage: () => void;
   onToggleCar: () => void;
+  onBoardAircraft: (kind: AircraftKind) => void;
+  onExitAircraft: () => void;
+  onBoostToggle: (held: boolean) => void;
+  onFlightVertical: (val: number) => void;
   onOpenBooth: (booth: BoothConfig) => void;
   onOpenChest: (chest: HiddenChestConfig) => void;
   onTalkNpc: (npc: NpcAgentState) => void;
@@ -82,6 +92,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   nearestNpc,
   nearGarage,
   drivingState,
+  flyingState,
   minimapSnapshot,
   modalOpen,
   muted,
@@ -96,6 +107,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenMap,
   onOpenGarage,
   onToggleCar,
+  onBoardAircraft,
+  onExitAircraft,
+  onBoostToggle,
+  onFlightVertical,
   onOpenBooth,
   onOpenChest,
   onTalkNpc,
@@ -105,6 +120,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onStartRace,
   onBoardLoaner,
 }) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [mobileMapOpen, setMobileMapOpen] = React.useState(false);
   const vip = getVipRank(totalWon).current;
   const streakBonus = getStreakBonusPct(winStreak);
   const dashReady = movementHud.dashCooldownRatio <= 0.02;
@@ -158,43 +175,45 @@ export const GameHud: React.FC<GameHudProps> = ({
 
           {/* Clean unboxed location & chest progress line */}
           <div
-            className="flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg text-[11px] font-bold text-amber-200/90 tabular-nums"
+            className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold text-amber-200/90 tabular-nums"
             style={{
               background: 'rgba(26, 6, 12, 0.84)',
               border: '1px solid rgba(245, 196, 81, 0.35)',
             }}
           >
-            <span data-testid="room-indicator" className="inline-flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              {currentRoom}
+            <span data-testid="room-indicator" className="inline-flex items-center gap-1 leading-tight">
+              <MapPin className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">{currentRoom}</span>
             </span>
-            <span aria-hidden="true" className="text-amber-400/50">·</span>
-            <span data-testid="chest-counter" className="inline-flex items-center gap-1">
-              <Gem className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span aria-hidden="true" className="text-amber-400/50 hidden sm:inline">·</span>
+            <span data-testid="chest-counter" className="inline-flex items-center gap-1 leading-tight">
+              <Gem className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300 shrink-0" />
               Coffres {openedChestsCount}/{totalChestsCount}
             </span>
           </div>
 
-          {/* Sprint Stamina Bar (always concise) */}
-          <div
-            className="w-44 px-2.5 py-1 rounded-lg flex items-center gap-2"
-            style={{
-              background: 'rgba(26, 6, 12, 0.82)',
-              border: '1px solid rgba(245, 196, 81, 0.25)',
-            }}
-          >
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/75 shrink-0">
-              Énergie
-            </span>
-            <div className="flex-1 h-1.5 rounded-full bg-[#120408] overflow-hidden">
-              <div
-                className={`h-full transition-all duration-100 ${
-                  movementHud.isSprinting ? 'bg-amber-300' : 'bg-emerald-400'
-                }`}
-                style={{ width: `${movementHud.stamina}%` }}
-              />
+          {/* Sprint Stamina Bar (uniquement à pied pour alléger le HUD en véhicule) */}
+          {!drivingState.isDriving && !flyingState.isFlying && (
+            <div
+              className="w-44 px-2.5 py-1 rounded-lg flex items-center gap-2"
+              style={{
+                background: 'rgba(26, 6, 12, 0.82)',
+                border: '1px solid rgba(245, 196, 81, 0.25)',
+              }}
+            >
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200/75 shrink-0">
+                Énergie
+              </span>
+              <div className="flex-1 h-1.5 rounded-full bg-[#120408] overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    movementHud.isSprinting ? 'bg-amber-300' : 'bg-emerald-400'
+                  }`}
+                  style={{ width: `${movementHud.stamina}%` }}
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           {dailyGiftReady && !modalOpen && (
             <button
@@ -238,7 +257,8 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* Top-Right Compact Utility Controls + Clickable Live Minimap */}
         <div className="flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
-          <div className="flex items-center gap-1 sm:gap-1.5 pointer-events-auto">
+          {/* Desktop utility buttons */}
+          <div className="hidden sm:flex items-center gap-1.5 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
@@ -249,7 +269,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenPassport();
               }}
-              className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="relative w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border:
@@ -258,7 +278,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     : '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Award className="w-4 h-4" />
               {claimableQuestsCount > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
                   {claimableQuestsCount}
@@ -276,13 +296,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenWardrobe();
               }}
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Shirt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Shirt className="w-4 h-4" />
             </button>
 
             <button
@@ -295,13 +315,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onOpenMap();
               }}
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Compass className="w-4 h-4" />
             </button>
 
             <button
@@ -313,13 +333,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              {muted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+              {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
             </button>
 
             <button
@@ -331,23 +351,135 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-amber-200 hover:text-amber-100 hover:border-amber-300 cursor-pointer"
               style={{
                 background: 'rgba(26, 6, 12, 0.88)',
                 border: '1.5px solid rgba(245, 196, 81, 0.45)',
               }}
             >
-              <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <Pause className="w-4 h-4" />
             </button>
           </div>
 
+          {/* Mobile compact menu button & minimap toggle */}
+          <div className="flex sm:hidden items-center gap-1.5 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => setMobileMapOpen(!mobileMapOpen)}
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-amber-200 font-bold bg-[#1a060c]/90 border border-amber-400/50 shadow"
+            >
+              <Compass className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="px-3 h-9 rounded-xl flex items-center gap-1.5 text-xs font-extrabold text-amber-200 bg-[#1a060c]/95 border border-amber-400/60 shadow"
+            >
+              <span>☰ Menu</span>
+              {claimableQuestsCount > 0 && (
+                <span className="w-4 h-4 rounded-full bg-emerald-400 text-[#052e16] text-[9px] font-extrabold flex items-center justify-center">
+                  {claimableQuestsCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Minimap (Desktop always, Mobile when toggled) */}
           {!modalOpen && (
-            <div className="scale-[0.76] origin-top-right sm:scale-100">
-              <Minimap snapshot={minimapSnapshot} onOpenMap={onOpenMap} />
+            <div className={`mt-1 transition-all ${mobileMapOpen ? 'block' : 'hidden sm:block'}`}>
+              <div className="scale-[0.72] origin-top-right sm:scale-100">
+                <Minimap
+                  snapshot={minimapSnapshot}
+                  onOpenMap={() => {
+                    setMobileMapOpen(false);
+                    onOpenMap();
+                  }}
+                />
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      {/* Mobile Menu Bottom Sheet Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 pointer-events-auto flex items-end sm:hidden bg-black/75 animate-fade-in">
+          <div
+            className="w-full p-4 rounded-t-3xl bg-[#1a060c] border-t-2 border-amber-400/60 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-amber-400/20">
+              <span className="text-sm font-extrabold text-amber-200 uppercase tracking-wider">
+                Menu du Palais
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-7 h-7 rounded-full bg-amber-400/20 text-amber-200 font-bold text-xs flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenPassport();
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
+              >
+                <Award className="w-4 h-4 text-amber-400" />
+                Passeport & Défis
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenWardrobe();
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
+              >
+                <Shirt className="w-4 h-4 text-amber-400" />
+                Vestiaire
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenMap();
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
+              >
+                <Compass className="w-4 h-4 text-amber-400" />
+                Grand Plan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onToggleMute();
+                }}
+                className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-400/30 text-amber-200 font-bold text-xs"
+              >
+                {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+                {muted ? 'Activer son' : 'Couper son'}
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onPause();
+              }}
+              className="w-full py-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 font-extrabold text-xs flex items-center justify-center gap-2"
+            >
+              <Pause className="w-4 h-4 text-rose-400" />
+              Mettre en Pause
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Race HUD : décompte, course en direct & résultat */}
       {raceState && raceState.status !== 'idle' && !modalOpen && (
@@ -414,9 +546,9 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Bottom Row: Contextual Interaction Prompt / Driving Bar (Center) + Mobility Controls (Right) */}
+      {/* Bottom Row: Contextual Interaction Prompt / Driving & Flight Bar (Center) + Mobility Controls (Right) */}
       <div className="relative flex flex-col sm:flex-row items-center sm:items-end justify-center gap-2 pb-1 sm:pb-4 min-h-[56px]">
-        {!drivingState.isDriving && nearestBooth && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && nearestBooth && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -446,7 +578,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && nearestChest && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && nearestChest && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -476,7 +608,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && nearGarage && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && nearGarage && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -506,7 +638,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && nearShop && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && nearShop && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -539,7 +671,39 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !nearShop && circuitNear.nearLoaner && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !nearShop && flyingState.nearAircraftKind && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="aircraft-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              if (flyingState.nearAircraftKind) {
+                onBoardAircraft(flyingState.nearAircraftKind);
+              }
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(10, 32, 42, 0.96)',
+              border: '2px solid #2dd4bf',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-teal-400 text-slate-950 font-extrabold text-sm shadow">
+              E
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-teal-200">
+                Appuyez sur [E] pour piloter
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                {flyingState.nearAircraftName} · Aérodrome Candy Wing
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && circuitNear.nearLoaner && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -599,7 +763,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !circuitNear.nearLoaner && drivingState.nearParkedCar && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !circuitNear.nearLoaner && !flyingState.nearAircraftKind && drivingState.nearParkedCar && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -629,7 +793,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !nearestBooth && !nearestChest && !nearGarage && !drivingState.nearParkedCar && nearestNpc && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !flyingState.nearAircraftKind && !drivingState.nearParkedCar && nearestNpc && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -659,25 +823,50 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
+        {/* Compact Car Driving HUD + Nitro Gauge */}
         {drivingState.isDriving && !modalOpen && (
           <div
             data-testid="driving-hud"
-            className="pointer-events-auto flex items-center gap-3 px-4 py-2.5 rounded-2xl"
+            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl max-w-[94vw]"
             style={{
               background: 'rgba(14, 23, 38, 0.94)',
-              border: '2px solid rgba(56, 189, 248, 0.72)',
+              border: drivingState.boostActive
+                ? '2px solid #38bdf8'
+                : '2px solid rgba(56, 189, 248, 0.65)',
               boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
             }}
           >
-            <Car className="w-5 h-5 text-sky-400 shrink-0" />
-            <div className="leading-tight">
-              <span className="block text-[11px] font-bold text-sky-200 truncate max-w-[160px]">
+            <Car className="w-5 h-5 text-sky-400 shrink-0 hidden sm:block" />
+            <div className="leading-tight min-w-[78px]">
+              <span className="block text-[10px] font-bold text-sky-200 truncate max-w-[125px]">
                 {drivingState.activeCarName}
               </span>
-              <span data-testid="driving-speed" className="block text-sm font-extrabold tabular-nums text-amber-300">
-                {drivingState.speedKmh} km/h
-              </span>
+              <div className="flex items-baseline gap-1.5">
+                <span data-testid="driving-speed" className="text-sm sm:text-base font-extrabold tabular-nums text-amber-300">
+                  {drivingState.speedKmh} km/h
+                </span>
+                {drivingState.isDrifting && (
+                  <span className="text-[9px] font-extrabold uppercase text-orange-300">Drift</span>
+                )}
+              </div>
             </div>
+
+            <div className="w-20 sm:w-24">
+              <div className="flex items-center justify-between text-[9px] font-extrabold uppercase text-sky-200/85 mb-0.5">
+                <span>Nitro</span>
+                <span className="tabular-nums">{drivingState.boostCharge}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-900 overflow-hidden border border-sky-400/25">
+                <div
+                  data-testid="car-boost-bar"
+                  className={`h-full transition-all duration-100 ${
+                    drivingState.boostActive ? 'bg-cyan-300' : 'bg-sky-400'
+                  }`}
+                  style={{ width: `${drivingState.boostCharge}%` }}
+                />
+              </div>
+            </div>
+
             <button
               type="button"
               tabIndex={-1}
@@ -686,53 +875,187 @@ export const GameHud: React.FC<GameHudProps> = ({
                 e.currentTarget.blur();
                 onToggleCar();
               }}
-              className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer shrink-0"
             >
               Sortir [F]
             </button>
           </div>
         )}
 
-        {/* Bottom-Right Mobility Controls (Sprint/Turbo & Dash/Brake) */}
-        {!modalOpen && (
-          <div className="sm:absolute sm:right-0 sm:bottom-4 flex items-center gap-2 pointer-events-auto">
+        {/* Compact Flight HUD (Airplane & Helicopter) */}
+        {flyingState.isFlying && !modalOpen && (
+          <div
+            data-testid="flying-hud"
+            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl max-w-[94vw]"
+            style={{
+              background: 'rgba(10, 28, 38, 0.95)',
+              border: flyingState.boostActive
+                ? '2px solid #2dd4bf'
+                : '2px solid rgba(45, 212, 191, 0.65)',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <Plane className="w-5 h-5 text-teal-300 shrink-0 hidden sm:block" />
+            <div className="leading-tight min-w-[92px]">
+              <span className="block text-[10px] font-bold text-teal-200 truncate max-w-[130px]">
+                {flyingState.activeAircraftName}
+              </span>
+              <div className="flex items-baseline gap-2 text-xs sm:text-sm font-extrabold tabular-nums">
+                <span data-testid="flight-speed" className="text-amber-300">
+                  {flyingState.speedKmh} km/h
+                </span>
+                <span data-testid="flight-altitude" className="text-teal-300">
+                  Alt {flyingState.altitudeM}m
+                </span>
+              </div>
+            </div>
+
+            <div className="w-16 sm:w-22">
+              <div className="flex items-center justify-between text-[9px] font-extrabold uppercase text-teal-200/85 mb-0.5">
+                <span>Boost</span>
+                <span className="tabular-nums">{flyingState.boostCharge}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-900 overflow-hidden border border-teal-400/25">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    flyingState.boostActive ? 'bg-amber-300' : 'bg-teal-400'
+                  }`}
+                  style={{ width: `${flyingState.boostCharge}%` }}
+                />
+              </div>
+            </div>
+
             <button
               type="button"
               tabIndex={-1}
-              onPointerDown={() => onSprintToggle(true)}
-              onPointerUp={() => onSprintToggle(false)}
-              onPointerLeave={() => onSprintToggle(false)}
-              onPointerCancel={() => onSprintToggle(false)}
-              className={`px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer select-none ${
-                movementHud.isSprinting
-                  ? 'bg-amber-400 text-[#24060d] border-amber-200'
-                  : 'bg-[#1a060c]/88 text-amber-200 border-amber-400/40 hover:border-amber-300'
+              data-testid="btn-exit-aircraft"
+              disabled={!flyingState.canLandExit}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onExitAircraft();
+              }}
+              title={flyingState.canLandExit ? 'Sortir de l’appareil [F]' : 'Descendez [C] près du sol pour sortir'}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold shrink-0 ${
+                flyingState.canLandExit
+                  ? 'bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer'
+                  : 'bg-slate-800 text-slate-400 cursor-not-allowed'
               }`}
-              title={drivingState.isDriving ? 'Maintenir pour Turbo [Maj]' : 'Maintenir pour sprinter [Maj]'}
             >
-              {drivingState.isDriving ? 'Turbo [Maj]' : 'Sprint [Maj]'}
+              {flyingState.canLandExit ? 'Sortir [F]' : 'En vol'}
             </button>
+          </div>
+        )}
 
-            {!drivingState.isDriving && (
+        {/* Bottom-Right Contextual Action Controls (Compact & Mobile-Friendly) */}
+        {!modalOpen && (
+          <div className="sm:absolute sm:right-0 sm:bottom-4 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+            {flyingState.isFlying ? (
+              <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-flight-climb"
+                  onPointerDown={() => onFlightVertical(1)}
+                  onPointerUp={() => onFlightVertical(0)}
+                  onPointerLeave={() => onFlightVertical(0)}
+                  onPointerCancel={() => onFlightVertical(0)}
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold bg-teal-400 text-slate-950 border border-teal-200 cursor-pointer select-none active:scale-95"
+                  title="Monter [E / Espace]"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                  Monter
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-flight-descend"
+                  onPointerDown={() => onFlightVertical(-1)}
+                  onPointerUp={() => onFlightVertical(0)}
+                  onPointerLeave={() => onFlightVertical(0)}
+                  onPointerCancel={() => onFlightVertical(0)}
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold bg-[#0b1f29]/90 text-teal-200 border border-teal-400/50 cursor-pointer select-none active:scale-95"
+                  title="Descendre [C / Ctrl]"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                  Descendre
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-flight-boost"
+                  onPointerDown={() => onBoostToggle(true)}
+                  onPointerUp={() => onBoostToggle(false)}
+                  onPointerLeave={() => onBoostToggle(false)}
+                  onPointerCancel={() => onBoostToggle(false)}
+                  className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl text-[11px] font-extrabold border cursor-pointer select-none ${
+                    flyingState.boostActive
+                      ? 'bg-amber-400 text-slate-950 border-amber-200'
+                      : 'bg-[#0b1f29]/90 text-amber-300 border-amber-400/50'
+                  }`}
+                  title="Postcombustion / Boost [Maj / B]"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  Boost
+                </button>
+              </>
+            ) : drivingState.isDriving ? (
               <button
                 type="button"
                 tabIndex={-1}
-                data-testid="btn-dash"
-                disabled={!dashReady}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onDash();
-                }}
-                className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
-                  dashReady
-                    ? 'bg-amber-400 text-[#24060d] border-amber-200 hover:bg-amber-300 cursor-pointer'
-                    : 'bg-[#1a060c]/85 text-amber-200/45 border-amber-400/20 cursor-not-allowed'
+                data-testid="btn-car-boost"
+                onPointerDown={() => onBoostToggle(true)}
+                onPointerUp={() => onBoostToggle(false)}
+                onPointerLeave={() => onBoostToggle(false)}
+                onPointerCancel={() => onBoostToggle(false)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer select-none ${
+                  drivingState.boostActive
+                    ? 'bg-cyan-300 text-slate-950 border-white'
+                    : 'bg-[#0e1726]/92 text-sky-300 border-sky-400/60 hover:border-sky-300'
                 }`}
-                title="Propulsion rapide [Espace]"
+                title="Maintenir pour Nitro Boost [Maj / B]"
               >
-                <Zap className="w-3.5 h-3.5" />
-                Dash [Espace]
+                <Flame className="w-4 h-4" />
+                Boost Nitro [Maj]
               </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onPointerDown={() => onSprintToggle(true)}
+                  onPointerUp={() => onSprintToggle(false)}
+                  onPointerLeave={() => onSprintToggle(false)}
+                  onPointerCancel={() => onSprintToggle(false)}
+                  className={`px-3 py-2 rounded-xl text-[11px] font-bold border cursor-pointer select-none ${
+                    movementHud.isSprinting
+                      ? 'bg-amber-400 text-[#24060d] border-amber-200'
+                      : 'bg-[#1a060c]/88 text-amber-200 border-amber-400/40 hover:border-amber-300'
+                  }`}
+                  title="Maintenir pour sprinter [Maj]"
+                >
+                  Sprint [Maj]
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="btn-dash"
+                  disabled={!dashReady}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onDash();
+                  }}
+                  className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border select-none ${
+                    dashReady
+                      ? 'bg-amber-400 text-[#24060d] border-amber-200 hover:bg-amber-300 cursor-pointer'
+                      : 'bg-[#1a060c]/85 text-amber-200/45 border-amber-400/20 cursor-not-allowed'
+                  }`}
+                  title="Propulsion rapide [Espace]"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  Dash [Espace]
+                </button>
+              </>
             )}
           </div>
         )}

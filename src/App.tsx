@@ -7,7 +7,7 @@ import { MiniGameModal } from './components/MiniGameModal';
 import { NpcDialogueCard } from './components/NpcDialogueCard';
 import { PassportModal } from './components/PassportModal';
 import { PauseModal } from './components/PauseModal';
-import { TitleOverlay } from './components/TitleOverlay';
+import { LoadingScreen } from './components/LoadingScreen';
 import { TouchJoysticks } from './components/TouchJoysticks';
 import { WardrobeModal } from './components/WardrobeModal';
 import { WorldMapModal } from './components/WorldMapModal';
@@ -52,7 +52,16 @@ import {
   purchaseGarageCar,
   saveGarageState,
 } from './game/garage';
-import { CasinoEngine, CircuitNearState, DrivingHudState, JoystickInput, MovementHudState, RaceHudState } from './scene/CasinoEngine';
+import {
+  CasinoEngine,
+  CircuitNearState,
+  DrivingHudState,
+  FlyingHudState,
+  JoystickInput,
+  MovementHudState,
+  RaceHudState,
+} from './scene/CasinoEngine';
+import { AircraftKind } from './game/vehiclePhysics';
 import {
   ShopConfig,
   ShopItem,
@@ -64,15 +73,14 @@ import {
 type OverlayPanel = 'none' | 'passport' | 'wardrobe' | 'map' | 'garage' | 'shop';
 
 function getInitialScreenState(): GameScreenState {
-  if (typeof window === 'undefined') return 'title';
-  const params = new URLSearchParams(window.location.search);
-  return params.get('autostart') === '1' ? 'playing' : 'title';
+  return 'playing';
 }
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<CasinoEngine | null>(null);
 
+  const [isLoading, setIsLoading] = useState(true);
   const [screenState, setScreenState] = useState<GameScreenState>(getInitialScreenState);
   const [candies, setCandies] = useState<number>(() => loadCandies());
   const [openedChests, setOpenedChests] = useState<string[]>(() => loadOpenedChests());
@@ -89,6 +97,21 @@ export default function App() {
     nearParkedCar: false,
     activeCarName: null,
     speedKmh: 0,
+    boostCharge: 100,
+    boostActive: false,
+    isDrifting: false,
+  });
+  const [flyingState, setFlyingState] = useState<FlyingHudState>({
+    isFlying: false,
+    nearAircraftKind: null,
+    nearAircraftName: null,
+    activeAircraftKind: null,
+    activeAircraftName: null,
+    altitudeM: 0,
+    speedKmh: 0,
+    boostCharge: 100,
+    boostActive: false,
+    canLandExit: true,
   });
   const [raceState, setRaceState] = useState<RaceHudState | null>(null);
   const [circuitNear, setCircuitNear] = useState<CircuitNearState>({
@@ -359,6 +382,7 @@ export default function App() {
         onNearGarageChange: setNearGarage,
         onOpenGarageRequest: handleOpenGarage,
         onDrivingStateChange: setDrivingState,
+        onFlyingStateChange: setFlyingState,
         onPickupCollected: handlePickupCollected,
         onMovementHudUpdate: setMovementHud,
         onRoomChange: handleRoomChange,
@@ -383,6 +407,7 @@ export default function App() {
       (window as unknown as Record<string, unknown>).__casino = {
         teleport: (zoneId: string) => engineRef.current?.teleportToZone(zoneId),
         boardLoaner: () => engineRef.current?.boardRaceLoaner(),
+        boardAircraft: (kind: AircraftKind) => engineRef.current?.boardAircraft(kind),
         placeCar: (x: number, z: number) => engineRef.current?.debugPlaceCar(x, z),
         warp: (x: number, z: number) => engineRef.current?.debugPlacePlayer(x, z),
         startRace: () => engineRef.current?.startRaceCountdown(),
@@ -399,12 +424,10 @@ export default function App() {
     };
   }, [openBooth, handleOpenChest, handleTalkNpc, handleOpenGarage, handlePickupCollected, handleRoomChange, handleRaceFinished]);
 
-  const handleStart = useCallback(() => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    soundEngine.playClick();
-    setScreenState('playing');
+
+
+  const handleLoadingComplete = useCallback(() => {
+    setIsLoading(false);
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -615,14 +638,6 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (screenStateRef.current === 'title') {
-        if (e.code === 'Enter' || e.code === 'Space') {
-          e.preventDefault();
-          handleStart();
-        }
-        return;
-      }
-
       if (e.code === 'KeyM' && !e.repeat) {
         handleToggleMute();
         return;
@@ -673,10 +688,11 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeBooth, closeNpcDialogue, handleStart, handleToggleMute]);
+  }, [closeBooth, closeNpcDialogue, handleToggleMute]);
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#120408]">
+      {isLoading && <LoadingScreen onComplete={handleLoadingComplete} />}
       <div ref={canvasMountRef} data-testid="casino-canvas-mount" className="fixed inset-0 z-0" />
 
       {webglError && (
@@ -685,8 +701,6 @@ export default function App() {
           <span>Activez l’accélération matérielle / WebGL dans votre navigateur ({webglError}).</span>
         </div>
       )}
-
-      {screenState === 'title' && <TitleOverlay candies={candies} onStart={handleStart} />}
 
       {screenState === 'playing' && (
         <>
@@ -712,6 +726,7 @@ export default function App() {
             nearestNpc={nearestNpc}
             nearGarage={nearGarage}
             drivingState={drivingState}
+            flyingState={flyingState}
             minimapSnapshot={minimapSnapshot}
             modalOpen={anyModalOpen}
             muted={muted}
@@ -729,6 +744,10 @@ export default function App() {
             onOpenMap={() => setOverlayPanel('map')}
             onOpenGarage={handleOpenGarage}
             onToggleCar={() => engineRef.current?.toggleBoardOrExitCar()}
+            onBoardAircraft={(kind) => engineRef.current?.boardAircraft(kind)}
+            onExitAircraft={() => engineRef.current?.exitAircraft(false)}
+            onBoostToggle={(held) => engineRef.current?.setBoostHeld(held)}
+            onFlightVertical={(val) => engineRef.current?.setFlightVertical(val)}
             onOpenBooth={openBooth}
             onOpenChest={handleOpenChest}
             onTalkNpc={handleTalkNpc}

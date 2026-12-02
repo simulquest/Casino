@@ -1,9 +1,25 @@
 import React, { useMemo } from 'react';
-import { CITY_BUILDINGS, CITY_ROADS, GARAGE_BOUNDS } from '../game/cityLayout';
+import {
+  AIRPORT_CONNECTOR_ZONE,
+  APRON_RECT,
+  CONTROL_TOWER,
+  HANGAR_BUILDING,
+  HELIPAD_SPOT,
+  RUNWAY_RECT,
+  isInAirportRegion,
+} from '../game/airportLayout';
+import {
+  CITY_BUILDINGS,
+  CITY_ROADS,
+  GARAGE_BOUNDS,
+  ICE_RINK_BOUNDS,
+  isOutdoorCityCoord,
+} from '../game/cityLayout';
 import { BOOTHS } from '../game/config';
 import { MEZZANINE_WALKABLE_ZONES } from '../game/mezzanineLayout';
-import { BET_PAVILION, GRANDSTAND, TRACK_POINTS } from '../game/raceLayout';
+import { BET_PAVILION, GRANDSTAND, TRACK_POINTS, isInCircuitRegion } from '../game/raceLayout';
 import {
+  AIRPORT_MAP_BOUNDS,
   CIRCUIT_MAP_BOUNDS,
   MEZZANINE_MAP_BOUNDS,
   MinimapSnapshot,
@@ -24,13 +40,14 @@ const MAP_HEIGHT = 172;
 const MAP_PAD = 8;
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
-  const mode: 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
-    if (snapshot.playerZ > 123) return 'circuit';
+  const mode: 'airport' | 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
+    if (isInAirportRegion(snapshot.playerX, snapshot.playerZ)) return 'airport';
+    if (isInCircuitRegion(snapshot.playerX, snapshot.playerZ)) return 'circuit';
     if (snapshot.playerX > 39.4 && snapshot.playerZ <= 37) return 'mezzanine';
-    if (snapshot.playerZ > 37) return 'city';
+    if (isOutdoorCityCoord(snapshot.playerX, snapshot.playerZ)) return 'city';
     return 'palace';
   })();
-  const isOutdoors = mode === 'city' || mode === 'circuit';
+  const isOutdoors = mode === 'city' || mode === 'circuit' || mode === 'airport';
 
   const rects = useMemo(() => getMinimapRects(MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const boothPoints = useMemo(
@@ -82,7 +99,14 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
     return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
   }, []);
 
+  const iceRinkBlock = useMemo(() => {
+    const tl = cityWorldToMinimap(ICE_RINK_BOUNDS.minX, ICE_RINK_BOUNDS.minZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+    const br = cityWorldToMinimap(ICE_RINK_BOUNDS.maxX, ICE_RINK_BOUNDS.maxZ, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+    return { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
+  }, []);
+
   const fountainPt = useMemo(() => cityWorldToMinimap(0, 78, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
+  const marketTreePt = useMemo(() => cityWorldToMinimap(-111, 78, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const indoorExitPt = useMemo(() => worldToMinimap(0, 37, MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
 
   // --- Données du Circuit Vitesse Bonbon ---
@@ -148,7 +172,69 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const mezzProject = (x: number, z: number) =>
     boundsToWorldToMinimap(x, z, MEZZANINE_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
 
+  const airportProject = (x: number, z: number) =>
+    boundsToWorldToMinimap(x, z, AIRPORT_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+  const airportRunway = useMemo(
+    () =>
+      boundsToMinimapRect(
+        RUNWAY_RECT.minX,
+        RUNWAY_RECT.minZ,
+        RUNWAY_RECT.maxX,
+        RUNWAY_RECT.maxZ,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportApron = useMemo(
+    () =>
+      boundsToMinimapRect(
+        APRON_RECT.minX,
+        APRON_RECT.minZ,
+        APRON_RECT.maxX,
+        APRON_RECT.maxZ,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportConnector = useMemo(
+    () =>
+      boundsToMinimapRect(
+        AIRPORT_CONNECTOR_ZONE.minX,
+        AIRPORT_CONNECTOR_ZONE.minZ,
+        AIRPORT_CONNECTOR_ZONE.maxX,
+        AIRPORT_CONNECTOR_ZONE.maxZ,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportHangar = useMemo(
+    () =>
+      boundsToMinimapRect(
+        HANGAR_BUILDING.x - HANGAR_BUILDING.halfW,
+        HANGAR_BUILDING.z - HANGAR_BUILDING.halfD,
+        HANGAR_BUILDING.x + HANGAR_BUILDING.halfW,
+        HANGAR_BUILDING.z + HANGAR_BUILDING.halfD,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportTowerPt = useMemo(() => airportProject(CONTROL_TOWER.x, CONTROL_TOWER.z), []);
+  const airportHelipadPt = useMemo(() => airportProject(HELIPAD_SPOT.x, HELIPAD_SPOT.z), []);
+
   const playerPt = (() => {
+    if (mode === 'airport') return airportProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'circuit') return circuitProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'mezzanine') return mezzProject(snapshot.playerX, snapshot.playerZ);
     return isOutdoors
@@ -158,8 +244,16 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   // In SVG, +X is right and +Y is down (+Z in Three.js), while yaw=0 faces +Z (down)
   const deg = (snapshot.playerYaw * 180) / Math.PI;
 
-  const modeLabel = mode === 'circuit' ? 'Circuit' : mode === 'mezzanine' ? 'Étage' : isOutdoors ? 'Candy City' : '10 Salons';
-  const modeBg = mode === 'circuit' ? '#1a1006' : mode === 'mezzanine' ? '#101828' : isOutdoors ? '#172536' : '#100307';
+  const modeLabel =
+    mode === 'airport'
+      ? 'Aérodrome'
+      : mode === 'circuit'
+        ? 'Circuit'
+        : mode === 'mezzanine'
+          ? 'Étage'
+          : isOutdoors
+            ? 'Candy City'
+            : '10 Salons';
 
   return (
     <button
@@ -188,8 +282,45 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         width={MAP_WIDTH}
         height={MAP_HEIGHT}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-        className={`block rounded-lg ${mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
+        className={`block rounded-lg ${mode === 'airport' ? 'bg-[#0e202b]' : mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
       >
+        {mode === 'airport' && (
+          <>
+            <rect x={airportConnector.x} y={airportConnector.y} width={airportConnector.w} height={airportConnector.h} fill="#262c3d" />
+            <rect x={airportApron.x} y={airportApron.y} width={airportApron.w} height={airportApron.h} rx={2} fill="#334155" />
+            <rect x={airportRunway.x} y={airportRunway.y} width={airportRunway.w} height={airportRunway.h} rx={2} fill="#1e293b" stroke="#f8fafc" strokeOpacity={0.45} strokeWidth={0.9} />
+            <line
+              x1={airportRunway.x + airportRunway.w * 0.5}
+              y1={airportRunway.y + 4}
+              x2={airportRunway.x + airportRunway.w * 0.5}
+              y2={airportRunway.y + airportRunway.h - 4}
+              stroke="#f8fafc"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+            />
+            <circle cx={airportHelipadPt.x} cy={airportHelipadPt.y} r={8.5} fill="#1e293b" stroke="#38bdf8" strokeWidth={1.1} />
+            <text x={airportHelipadPt.x} y={airportHelipadPt.y + 3} textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#facc15">
+              H
+            </text>
+            <rect x={airportHangar.x} y={airportHangar.y} width={airportHangar.w} height={airportHangar.h} rx={1.5} fill="#9f1239" stroke="#f8fafc" strokeWidth={0.8} />
+            <circle cx={airportTowerPt.x} cy={airportTowerPt.y} r={4.2} fill="#f59e0b" stroke="#0f172a" strokeWidth={0.9} />
+            {snapshot.aircraft?.map((ac) => {
+              const pt = airportProject(ac.x, ac.z);
+              return (
+                <circle
+                  key={ac.kind}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={3.2}
+                  fill={ac.kind === 'plane' ? '#f43f5e' : '#38bdf8'}
+                  stroke="#f8fafc"
+                  strokeWidth={0.9}
+                />
+              );
+            })}
+          </>
+        )}
+
         {mode === 'circuit' && (
           <>
             {/* Piste octogonale */}
@@ -306,8 +437,20 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
               stroke="#38bdf8"
               strokeWidth={1.1}
             />
-            {/* Place Royale Fountain */}
-            <circle cx={fountainPt.x} cy={fountainPt.y} r={3.2} fill="#38bdf8" stroke="#fde047" strokeWidth={0.9} />
+            {/* Grande Patinoire de Noël */}
+            <rect
+              x={iceRinkBlock.x}
+              y={iceRinkBlock.y}
+              width={iceRinkBlock.w}
+              height={iceRinkBlock.h}
+              rx={1.8}
+              fill="#0284c7"
+              stroke="#bae6fd"
+              strokeWidth={0.9}
+            />
+            {/* Place Royale Fountain & Marché de Noël Grand Tree */}
+            <circle cx={fountainPt.x} cy={fountainPt.y} r={3.0} fill="#38bdf8" stroke="#fde047" strokeWidth={0.9} />
+            <circle cx={marketTreePt.x} cy={marketTreePt.y} r={2.8} fill="#15803d" stroke="#fde047" strokeWidth={0.9} />
             {/* Moving Traffic Dots */}
             {snapshot.cityCars?.map((car, idx) => {
               const pt = cityWorldToMinimap(car.x, car.z, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);

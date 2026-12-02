@@ -49,6 +49,13 @@ export const WORLD_PICKUPS: WorldPickupConfig[] = [
   // Circuit Vitesse Bonbon
   { id: 'pk-circuit-road', x: 0, z: 127.4, value: 8, colorHex: 0xfb923c },
   { id: 'pk-circuit-infield', x: 0, z: 157.0, value: 12, colorHex: 0x34d399 },
+  // Quartiers agrandis de Candy City
+  { id: 'pk-city-market', x: -111, z: 72.5, value: 10, colorHex: 0xfde047 },
+  { id: 'pk-city-rink', x: -111, z: 124.0, value: 14, colorHex: 0x38bdf8 },
+  { id: 'pk-city-nw-blvd', x: -96, z: 36.0, value: 10, colorHex: 0xf472b6 },
+  { id: 'pk-city-park-w', x: -50, z: 24.0, value: 10, colorHex: 0x34d399 },
+  { id: 'pk-city-farw', x: -132.5, z: 78.0, value: 12, colorHex: 0xfbbf24 },
+  { id: 'pk-city-se-prom', x: 72.5, z: 130.0, value: 10, colorHex: 0xfb923c },
 ];
 
 export function createPickupStates(): WorldPickupState[] {

@@ -27,7 +27,7 @@ import {
   PLAYER_SPAWN,
   WALKABLE_ZONES,
 } from '../game/config';
-import { CITY_MAIN_ZONE, GARAGE_BOUNDS } from '../game/cityLayout';
+import { CITY_DRIVABLE_ZONES, GARAGE_BOUNDS, isOutdoorCityCoord } from '../game/cityLayout';
 import { GarageCarConfig } from '../game/garage';
 import { MinimapSnapshot } from '../game/minimap';
 import { NpcAgentState } from '../game/npcLogic';
@@ -51,7 +51,24 @@ import {
 } from '../game/raceLayout';
 import { getGroundYAt } from '../game/worldGround';
 import { ShopConfig, ShopEffect, findNearestShop } from '../game/shop';
+import {
+  AIRCRAFT_BOARD_RADIUS,
+  AIRPORT_SPAWN,
+  HELI_SPAWN,
+  PLANE_SPAWN,
+  isInAirportRegion,
+} from '../game/airportLayout';
+import {
+  AircraftKind,
+  AircraftState,
+  CarPhysicsState,
+  createAircraftState,
+  createCarPhysicsState,
+  stepAircraftPhysics,
+  stepCarPhysics,
+} from '../game/vehiclePhysics';
 import { AmbientParticleSystem } from './ambientParticles';
+import { AircraftMeshHandle, AirportWorldSystem, buildAirportWorld } from './airportWorld';
 import { buildCasinoBooths, updateBoothAnimations } from './booths';
 import { buildCandyPickupSystem } from './candyPickups';
 import { buildCasinoRoom } from './casinoRoom';
@@ -81,6 +98,22 @@ export interface DrivingHudState {
   nearParkedCar: boolean;
   activeCarName: string | null;
   speedKmh: number;
+  boostCharge: number;
+  boostActive: boolean;
+  isDrifting: boolean;
+}
+
+export interface FlyingHudState {
+  isFlying: boolean;
+  nearAircraftKind: AircraftKind | null;
+  nearAircraftName: string | null;
+  activeAircraftKind: AircraftKind | null;
+  activeAircraftName: string | null;
+  altitudeM: number;
+  speedKmh: number;
+  boostCharge: number;
+  boostActive: boolean;
+  canLandExit: boolean;
 }
 
 export interface RaceHudState {
@@ -115,6 +148,7 @@ export interface EngineCallbacks {
   onNearGarageChange?: (near: boolean) => void;
   onOpenGarageRequest?: () => void;
   onDrivingStateChange?: (state: DrivingHudState) => void;
+  onFlyingStateChange?: (state: FlyingHudState) => void;
   onPickupCollected?: (pickup: WorldPickupConfig) => void;
   onMovementHudUpdate?: (state: MovementHudState) => void;
   onRoomChange?: (roomLabel: string) => void;
@@ -131,11 +165,11 @@ const _camDesired = new THREE.Vector3();
 const _camTargetDesired = new THREE.Vector3();
 const _camLookCurrent = new THREE.Vector3();
 const _indoorSkyColor = new THREE.Color(0x16050b);
-const _outdoorSkyColor = new THREE.Color(0x1e294a);
+const _outdoorSkyColor = new THREE.Color(0x1b2d4d);
 const _indoorHemiSky = new THREE.Color(0xdbeafe);
 const _outdoorHemiSky = new THREE.Color(0xe0f2fe);
 const _indoorHemiGround = new THREE.Color(0x3b0a18);
-const _outdoorHemiGround = new THREE.Color(0x283630);
+const _outdoorHemiGround = new THREE.Color(0x64748b);
 
 function isSoftwareRendererContext(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
@@ -177,6 +211,7 @@ export class CasinoEngine {
   private readonly cityActors: ReturnType<typeof buildCityActors>;
   private readonly mezzWorld: ReturnType<typeof buildMezzanineWorld>;
   private readonly raceWorld: ReturnType<typeof buildRaceWorld>;
+  private readonly airportWorld: AirportWorldSystem;
   private readonly boothsResult: ReturnType<typeof buildCasinoBooths>;
   private readonly hiddenChests: ReturnType<typeof buildHiddenChestSystem>;
   private readonly candyPickups: ReturnType<typeof buildCandyPickupSystem>;
@@ -200,6 +235,8 @@ export class CasinoEngine {
   private stamina = 100;
   private sprintExhausted = false;
   private sprintJoystick = false;
+  private boostTouchHeld = false;
+  private flightVerticalTouch = 0;
   private dashTimer = 0;
   private dashCooldown = 0;
   private dashDirX = 0;
@@ -231,14 +268,27 @@ export class CasinoEngine {
   private playerCar: {
     config: GarageCarConfig;
     handle: CarModelHandle;
-    x: number;
-    z: number;
-    yaw: number;
-    speed: number;
-    wheelPhase: number;
+    physics: CarPhysicsState;
+    isDrifting: boolean;
   } | null = null;
   private isDrivingCar = false;
   private loanerBoarded = false;
+  private planeState: AircraftState = createAircraftState(
+    'plane',
+    PLANE_SPAWN.x,
+    getGroundYAt(PLANE_SPAWN.x, PLANE_SPAWN.z),
+    PLANE_SPAWN.z,
+    PLANE_SPAWN.yaw,
+  );
+  private heliState: AircraftState = createAircraftState(
+    'helicopter',
+    HELI_SPAWN.x,
+    getGroundYAt(HELI_SPAWN.x, HELI_SPAWN.z),
+    HELI_SPAWN.z,
+    HELI_SPAWN.yaw,
+  );
+  private activeAircraft: AircraftKind | null = null;
+  private lastFlyingSig = '';
   private buffs = {
     sprintDrainUntil: -1,
     sprintDrainMult: 1,
@@ -305,7 +355,7 @@ export class CasinoEngine {
     this.scene.fog = this.sceneFog;
 
     this.baseFov = aspect < 0.85 ? 58 : 48;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.2, 260);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.2, 560);
 
     let envRT: THREE.WebGLRenderTarget | null = null;
     try {
@@ -368,6 +418,10 @@ export class CasinoEngine {
     this.raceWorld = buildRaceWorld();
     this.scene.add(this.raceWorld.group);
     this.spawnAmbientDemoRacers();
+
+    this.airportWorld = buildAirportWorld();
+    this.scene.add(this.airportWorld.group);
+    this.syncAircraftVisuals();
 
     this.boothsResult = buildCasinoBooths();
     this.scene.add(this.boothsResult.group);
@@ -447,6 +501,14 @@ export class CasinoEngine {
     this.sprintJoystick = held;
   }
 
+  public setBoostHeld(held: boolean): void {
+    this.boostTouchHeld = held;
+  }
+
+  public setFlightVertical(val: number): void {
+    this.flightVerticalTouch = Math.max(-1, Math.min(1, val));
+  }
+
   public setOutfitColors(suitHex: number, accentHex: number, hatHex: number): void {
     this.player.setOutfit(suitHex, accentHex, hatHex);
   }
@@ -456,7 +518,7 @@ export class CasinoEngine {
   }
 
   public triggerDash(): void {
-    if (this.screenState !== 'playing' || this.movementBlocked || this.isDrivingCar) return;
+    if (this.screenState !== 'playing' || this.movementBlocked || this.isDrivingCar || this.activeAircraft) return;
     if (this.dashCooldown > 0 || this.dashTimer > 0) return;
 
     const kb = this.getKeyboardMoveAxis();
@@ -483,6 +545,9 @@ export class CasinoEngine {
   }
 
   public spawnAndBoardCar(car: GarageCarConfig): void {
+    if (this.activeAircraft) {
+      this.exitAircraft(true);
+    }
     if (this.playerCar) {
       this.scene.remove(this.playerCar.handle.root);
       this.playerCar.handle.dispose();
@@ -504,11 +569,8 @@ export class CasinoEngine {
     this.playerCar = {
       config: car,
       handle,
-      x: sx,
-      z: sz,
-      yaw: startYaw,
-      speed: 0,
-      wheelPhase: 0,
+      physics: createCarPhysicsState(sx, sz, startYaw),
+      isDrifting: false,
     };
     this.isDrivingCar = true;
     this.player.root.visible = false;
@@ -533,7 +595,7 @@ export class CasinoEngine {
   /** Monte dans la monoplace prêtée au pied du circuit. */
   public boardRaceLoaner(): void {
     if (this.screenState !== 'playing' || this.movementBlocked) return;
-    if (this.loanerBoarded || this.isDrivingCar || !this.isNearLoaner()) return;
+    if (this.loanerBoarded || this.isDrivingCar || this.activeAircraft || !this.isNearLoaner()) return;
 
     if (this.playerCar) {
       this.scene.remove(this.playerCar.handle.root);
@@ -555,11 +617,8 @@ export class CasinoEngine {
     this.playerCar = {
       config: RACE_LOANER.config,
       handle,
-      x: sx,
-      z: sz,
-      yaw: startYaw,
-      speed: 0,
-      wheelPhase: 0,
+      physics: createCarPhysicsState(sx, sz, startYaw),
+      isDrifting: false,
     };
     this.isDrivingCar = true;
     this.player.root.visible = false;
@@ -631,10 +690,11 @@ export class CasinoEngine {
 
     // Le joueur se place en 4e position de grille
     if (this.playerCar) {
-      this.playerCar.x = 24;
-      this.playerCar.z = 179.4;
-      this.playerCar.yaw = -Math.PI / 2;
-      this.playerCar.speed = 0;
+      this.playerCar.physics.x = 24;
+      this.playerCar.physics.z = 179.4;
+      this.playerCar.physics.yaw = -Math.PI / 2;
+      this.playerCar.physics.speed = 0;
+      this.playerCar.physics.lateralSpeed = 0;
       this.playerCar.handle.root.position.set(24, getGroundYAt(24, 179.4), 179.4);
       this.playerCar.handle.root.rotation.y = -Math.PI / 2;
       this.playerPos.x = 24;
@@ -744,14 +804,14 @@ export class CasinoEngine {
       }
 
       if (this.playerCar && this.isDrivingCar) {
-        const pdx = this.playerCar.x - nx;
-        const pdz = this.playerCar.z - nz;
+        const pdx = this.playerCar.physics.x - nx;
+        const pdz = this.playerCar.physics.z - nz;
         const pd = Math.hypot(pdx, pdz);
         if (pd > 0.001 && pd < 2.7) {
           const push = (2.7 - pd) * 0.55;
-          this.playerCar.x += (pdx / pd) * push;
-          this.playerCar.z += (pdz / pd) * push;
-          this.playerCar.speed *= 0.9;
+          this.playerCar.physics.x += (pdx / pd) * push;
+          this.playerCar.physics.z += (pdz / pd) * push;
+          this.playerCar.physics.speed *= 0.9;
         }
       }
     }
@@ -932,6 +992,7 @@ export class CasinoEngine {
 
   /** Debug/QA : téléporte le joueur à pied vers une position donnée. */
   public debugPlacePlayer(x: number, z: number): void {
+    if (this.activeAircraft) this.exitAircraft(true);
     if (this.isDrivingCar) this.toggleBoardOrExitCar();
     this.playerPos.x = x;
     this.playerPos.z = z;
@@ -944,29 +1005,167 @@ export class CasinoEngine {
   /** Debug/QA : place la voiture du joueur à une position donnée (cap ouest). */
   public debugPlaceCar(x: number, z: number): void {
     if (!this.playerCar || !this.isDrivingCar) return;
-    this.playerCar.x = x;
-    this.playerCar.z = z;
-    this.playerCar.yaw = -Math.PI / 2;
-    this.playerCar.speed = 0;
+    this.playerCar.physics.x = x;
+    this.playerCar.physics.z = z;
+    this.playerCar.physics.yaw = -Math.PI / 2;
+    this.playerCar.physics.speed = 0;
+    this.playerCar.physics.lateralSpeed = 0;
     this.playerCar.handle.root.position.set(x, getGroundYAt(x, z), z);
-    this.playerCar.handle.root.rotation.y = this.playerCar.yaw;
+    this.playerCar.handle.root.rotation.y = this.playerCar.physics.yaw;
     this.playerPos.x = x;
     this.playerPos.z = z;
-    this.playerYaw = this.playerCar.yaw;
+    this.playerYaw = this.playerCar.physics.yaw;
     this.cameraYaw = Math.PI / 2;
     this.snapCameraRig(x, z);
     this.emitMinimapSnapshot();
   }
 
+  private getAircraftState(kind: AircraftKind): AircraftState {
+    return kind === 'plane' ? this.planeState : this.heliState;
+  }
+
+  private syncAircraftVisuals(): void {
+    const syncOne = (craft: AircraftState, mesh: AircraftMeshHandle) => {
+      const groundY = getGroundYAt(craft.x, craft.z);
+      const alt = Math.max(0, craft.y - groundY);
+      mesh.root.position.set(craft.x, groundY, craft.z);
+      mesh.root.rotation.y = craft.yaw;
+
+      mesh.craftGroup.position.y = alt;
+      mesh.craftGroup.rotation.x = craft.pitch;
+      mesh.craftGroup.rotation.z = craft.roll;
+
+      // Ombre au sol dynamique proportionnelle à l'altitude
+      const shadowScale = Math.max(0.42, 1 - alt * 0.015);
+      mesh.shadow.scale.setScalar(shadowScale);
+      (mesh.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.08, 0.32 - alt * 0.005);
+
+      if (craft.config.kind === 'plane') {
+        mesh.primaryRotor.rotation.z = craft.rotorPhase;
+      } else {
+        mesh.primaryRotor.rotation.y = craft.rotorPhase;
+        if (mesh.secondaryRotor) {
+          mesh.secondaryRotor.rotation.x = craft.rotorPhase * 2.2;
+        }
+      }
+
+      const showFlame = craft.boostActive;
+      for (let i = 0; i < mesh.boostFlames.length; i++) {
+        mesh.boostFlames[i].visible = showFlame;
+        if (showFlame) {
+          mesh.boostFlames[i].scale.setScalar(0.88 + Math.sin(this.elapsed * 32 + i) * 0.24);
+        }
+      }
+    };
+
+    syncOne(this.planeState, this.airportWorld.planeMesh);
+    syncOne(this.heliState, this.airportWorld.heliMesh);
+  }
+
+  private findNearestParkedAircraft(): AircraftKind | null {
+    if (this.isDrivingCar || this.activeAircraft) return null;
+    const dp = Math.hypot(this.playerPos.x - this.planeState.x, this.playerPos.z - this.planeState.z);
+    const dh = Math.hypot(this.playerPos.x - this.heliState.x, this.playerPos.z - this.heliState.z);
+    if (dp <= dh && dp <= AIRCRAFT_BOARD_RADIUS) return 'plane';
+    if (dh <= AIRCRAFT_BOARD_RADIUS) return 'helicopter';
+    return null;
+  }
+
+  public boardAircraft(kind: AircraftKind): void {
+    if (this.screenState !== 'playing' || this.movementBlocked) return;
+    if (this.isDrivingCar) {
+      this.toggleBoardOrExitCar();
+    }
+    const craft = this.getAircraftState(kind);
+    this.activeAircraft = kind;
+    this.flightVerticalTouch = 0;
+    this.boostTouchHeld = false;
+    this.player.root.visible = false;
+    this.playerPos.x = craft.x;
+    this.playerPos.z = craft.z;
+    this.playerYaw = craft.yaw;
+    this.cameraYaw = craft.yaw + Math.PI;
+    this.cameraPitch = 0.30;
+    this.cameraDistance = kind === 'plane' ? 17.5 : 15.5;
+    this.snapCameraRig(craft.x, craft.z);
+    this.confetti.burst(craft.x, craft.y + 1.5, craft.z, 22);
+    soundEngine.playTeleport();
+    this.syncFlyingHud(true);
+    this.emitMinimapSnapshot();
+  }
+
+  public exitAircraft(force = false): void {
+    if (!this.activeAircraft) return;
+    const craft = this.getAircraftState(this.activeAircraft);
+    const groundY = getGroundYAt(craft.x, craft.z);
+    const alt = Math.max(0, craft.y - groundY);
+    if (!force && alt > 3.2) {
+      // Descente douce pour poser l'appareil avant de descendre si trop haut
+      return;
+    }
+
+    craft.y = groundY;
+    craft.forwardSpeed = 0;
+    craft.verticalSpeed = 0;
+    craft.pitch = 0;
+    craft.roll = 0;
+    craft.boostActive = false;
+    craft.onGround = true;
+    this.syncAircraftVisuals();
+
+    this.activeAircraft = null;
+    this.flightVerticalTouch = 0;
+    this.boostTouchHeld = false;
+
+    const sideX = craft.x - Math.cos(craft.yaw) * 3.4;
+    const sideZ = craft.z + Math.sin(craft.yaw) * 3.4;
+    const safe = resolveCircleObstacles(
+      { x: sideX, z: sideZ },
+      PLAYER_RADIUS,
+      ALL_STATIC_OBSTACLES,
+      undefined,
+      undefined,
+      ALL_WALKABLE_ZONES,
+    );
+    this.playerPos.x = safe.x;
+    this.playerPos.z = safe.z;
+    this.player.root.position.set(safe.x, getGroundYAt(safe.x, safe.z), safe.z);
+    this.player.root.visible = true;
+    const safeOutdoors = isOutdoorCityCoord(safe.x, safe.z);
+    this.cameraDistance = safeOutdoors ? 14.0 : 9.4;
+    this.cameraPitch = safeOutdoors ? 0.34 : 0.72;
+    this.snapCameraRig(safe.x, safe.z);
+    soundEngine.playClick();
+    this.syncFlyingHud(true);
+    this.emitMinimapSnapshot();
+  }
+
   public toggleBoardOrExitCar(): void {
     if (this.screenState !== 'playing' || this.movementBlocked) return;
-    if (!this.playerCar) return;
+    if (this.activeAircraft) {
+      this.exitAircraft(false);
+      return;
+    }
+    if (!this.playerCar) {
+      const nearAir = this.findNearestParkedAircraft();
+      if (nearAir) {
+        this.boardAircraft(nearAir);
+      }
+      return;
+    }
 
     if (this.isDrivingCar) {
       this.isDrivingCar = false;
-      this.playerCar.speed = 0;
-      const sideX = this.playerCar.x - Math.cos(this.playerCar.yaw) * 2.15;
-      const sideZ = this.playerCar.z + Math.sin(this.playerCar.yaw) * 2.15;
+      this.playerCar.physics.speed = 0;
+      this.playerCar.physics.lateralSpeed = 0;
+      this.playerCar.physics.boostActive = false;
+      this.playerCar.physics.bodyPitch = 0;
+      this.playerCar.physics.bodyRoll = 0;
+      this.playerCar.handle.bodyGroup.rotation.set(0, 0, 0);
+      for (const flame of this.playerCar.handle.boostFlames) flame.visible = false;
+
+      const sideX = this.playerCar.physics.x - Math.cos(this.playerCar.physics.yaw) * 2.15;
+      const sideZ = this.playerCar.physics.z + Math.sin(this.playerCar.physics.yaw) * 2.15;
       const safe = resolveCircleObstacles(
         { x: sideX, z: sideZ },
         PLAYER_RADIUS,
@@ -982,15 +1181,18 @@ export class CasinoEngine {
       soundEngine.playClick();
       this.syncDrivingHud(true);
     } else {
-      const dist = Math.hypot(this.playerPos.x - this.playerCar.x, this.playerPos.z - this.playerCar.z);
+      const dist = Math.hypot(this.playerPos.x - this.playerCar.physics.x, this.playerPos.z - this.playerCar.physics.z);
       if (dist <= 4.3) {
         this.isDrivingCar = true;
         this.player.root.visible = false;
-        this.playerPos.x = this.playerCar.x;
-        this.playerPos.z = this.playerCar.z;
-        this.playerYaw = this.playerCar.yaw;
+        this.playerPos.x = this.playerCar.physics.x;
+        this.playerPos.z = this.playerCar.physics.z;
+        this.playerYaw = this.playerCar.physics.yaw;
         soundEngine.playClick();
         this.syncDrivingHud(true);
+      } else {
+        const nearAir = this.findNearestParkedAircraft();
+        if (nearAir) this.boardAircraft(nearAir);
       }
     }
   }
@@ -999,11 +1201,16 @@ export class CasinoEngine {
     const nearParkedCar = Boolean(
       this.playerCar &&
         !this.isDrivingCar &&
-        Math.hypot(this.playerPos.x - this.playerCar.x, this.playerPos.z - this.playerCar.z) <= 4.3,
+        !this.activeAircraft &&
+        Math.hypot(this.playerPos.x - this.playerCar.physics.x, this.playerPos.z - this.playerCar.physics.z) <= 4.3,
     );
-    const speedKmh = this.isDrivingCar && this.playerCar ? Math.round(Math.abs(this.playerCar.speed) * 4.5) : 0;
+    const phys = this.playerCar?.physics;
+    const speedKmh = this.isDrivingCar && phys ? Math.round(Math.abs(phys.speed) * 4.5) : 0;
     const activeCarName = this.playerCar ? this.playerCar.config.name : null;
-    const sig = `${this.isDrivingCar ? 1 : 0}|${nearParkedCar ? 1 : 0}|${activeCarName ?? ''}|${speedKmh}`;
+    const boostCharge = phys ? Math.round(phys.boostCharge) : 100;
+    const boostActive = Boolean(this.isDrivingCar && phys?.boostActive);
+    const isDrifting = Boolean(this.isDrivingCar && this.playerCar?.isDrifting);
+    const sig = `${this.isDrivingCar ? 1 : 0}|${nearParkedCar ? 1 : 0}|${activeCarName ?? ''}|${speedKmh}|${boostCharge}|${boostActive ? 1 : 0}|${isDrifting ? 1 : 0}`;
     if (force || sig !== this.lastDrivingSig) {
       this.lastDrivingSig = sig;
       this.callbacks.onDrivingStateChange?.({
@@ -1011,11 +1218,46 @@ export class CasinoEngine {
         nearParkedCar,
         activeCarName,
         speedKmh,
+        boostCharge,
+        boostActive,
+        isDrifting,
+      });
+    }
+  }
+
+  private syncFlyingHud(force = false): void {
+    const nearKind = this.findNearestParkedAircraft();
+    const nearCraft = nearKind ? this.getAircraftState(nearKind) : null;
+    const activeCraft = this.activeAircraft ? this.getAircraftState(this.activeAircraft) : null;
+    const groundY = activeCraft ? getGroundYAt(activeCraft.x, activeCraft.z) : 0;
+    const altitudeM = activeCraft ? Math.max(0, Math.round(activeCraft.y - groundY)) : 0;
+    const speedKmh = activeCraft ? Math.round(Math.abs(activeCraft.forwardSpeed) * 5.2) : 0;
+    const boostCharge = activeCraft ? Math.round(activeCraft.boostCharge) : 100;
+    const boostActive = Boolean(activeCraft?.boostActive);
+    const canLandExit = Boolean(activeCraft && altitudeM <= 3);
+
+    const sig = `${this.activeAircraft ?? ''}|${nearKind ?? ''}|${altitudeM}|${speedKmh}|${boostCharge}|${boostActive ? 1 : 0}|${canLandExit ? 1 : 0}`;
+    if (force || sig !== this.lastFlyingSig) {
+      this.lastFlyingSig = sig;
+      this.callbacks.onFlyingStateChange?.({
+        isFlying: Boolean(this.activeAircraft),
+        nearAircraftKind: nearKind,
+        nearAircraftName: nearCraft ? nearCraft.config.name : null,
+        activeAircraftKind: this.activeAircraft,
+        activeAircraftName: activeCraft ? activeCraft.config.name : null,
+        altitudeM,
+        speedKmh,
+        boostCharge,
+        boostActive,
+        canLandExit,
       });
     }
   }
 
   public teleportToZone(zoneId: string): boolean {
+    if (this.activeAircraft) {
+      this.exitAircraft(true);
+    }
     if (this.isDrivingCar) {
       this.toggleBoardOrExitCar();
     }
@@ -1036,11 +1278,31 @@ export class CasinoEngine {
       tz = -2.0;
       this.playerYaw = Math.PI; // Face north toward the Foyer & salons
       this.cameraYaw = 0;
+    } else if (zoneId === 'west-market') {
+      tx = -101.8;
+      tz = 78.0;
+      this.playerYaw = -Math.PI * 0.5; // Face west across Marché de Noël chalets & Giant Tree
+      this.cameraYaw = Math.PI * 0.5;
+    } else if (zoneId === 'ice-rink') {
+      tx = -111.0;
+      tz = 116.5;
+      this.playerYaw = 0; // Face south across Grande Patinoire de Noël
+      this.cameraYaw = Math.PI;
+    } else if (zoneId === 'nw-quarter') {
+      tx = -102.5;
+      tz = 36.0;
+      this.playerYaw = -Math.PI * 0.68; // Face NW toward Chalet du Père Noël & Boulevard Étoile Polaire
+      this.cameraYaw = Math.PI * 0.32;
     } else if (zoneId === 'circuit') {
       tx = -3.4;
       tz = 126.4;
       this.playerYaw = Math.PI * 0.45; // À côté de la monoplace prêtée, tourné vers elle & le circuit
       this.cameraYaw = -Math.PI * 0.65;
+    } else if (zoneId === 'airport') {
+      tx = AIRPORT_SPAWN.x;
+      tz = AIRPORT_SPAWN.z;
+      this.playerYaw = AIRPORT_SPAWN.yaw;
+      this.cameraYaw = -0.38; // Vue diagonale embrassant piste, avion, héliport, tour et hangar
     } else {
       const zone = WALKABLE_ZONES.find((z) => z.id === zoneId && !z.id.startsWith('corridor'));
       if (!zone) return false;
@@ -1075,7 +1337,7 @@ export class CasinoEngine {
     this.player.root.position.set(safe.x, gy, safe.z);
     this.player.root.rotation.y = this.playerYaw;
 
-    const outdoors = safe.z > 37.0;
+    const outdoors = isOutdoorCityCoord(safe.x, safe.z);
     this.wasOutdoors = outdoors;
     if (outdoors) {
       this.cameraPitch = 0.34;
@@ -1095,13 +1357,13 @@ export class CasinoEngine {
       this.callbacks.onRoomChange?.(roomLabel);
     }
     this.emitMinimapSnapshot();
-    this.renderer.render(this.scene, this.camera);
     return true;
   }
 
   private snapCameraRig(x: number, z: number): void {
-    const gy = getGroundYAt(x, z);
-    const isOutdoors = z > 37.0;
+    const activeCraft = this.activeAircraft ? this.getAircraftState(this.activeAircraft) : null;
+    const gy = activeCraft ? activeCraft.y : getGroundYAt(x, z);
+    const isOutdoors = isOutdoorCityCoord(x, z) || Boolean(activeCraft);
     this.camRig = createCameraRigState(x, gy, z);
     const out = stepSpringArmCamera(this.camRig, {
       playerX: x,
@@ -1112,6 +1374,7 @@ export class CasinoEngine {
       cameraPitch: this.cameraPitch,
       desiredDistance: this.cameraDistance,
       isDriving: this.isDrivingCar,
+      isFlying: Boolean(activeCraft),
       isOutdoors,
       blockers: CAMERA_BLOCKERS,
       dt: 0.05,
@@ -1153,6 +1416,9 @@ export class CasinoEngine {
   }
 
   public resetPlayerPosition(): void {
+    if (this.activeAircraft) {
+      this.exitAircraft(true);
+    }
     this.isDrivingCar = false;
     if (this.playerCar) {
       this.scene.remove(this.playerCar.handle.root);
@@ -1166,6 +1432,7 @@ export class CasinoEngine {
     this.resetRace();
     this.player.root.visible = true;
     this.syncDrivingHud(true);
+    this.syncFlyingHud(true);
     this.playerPos.x = PLAYER_SPAWN.x;
     this.playerPos.z = PLAYER_SPAWN.z;
     this.playerYaw = PLAYER_SPAWN.rotationY;
@@ -1189,7 +1456,12 @@ export class CasinoEngine {
       playerYaw: this.playerYaw,
       npcs: this.npcs.npcs.map((n) => ({ x: n.agent.x, z: n.agent.z })),
       cityCars: this.cityActors.cars.map((c) => ({ x: c.x, z: c.z })),
-      playerCarPos: this.playerCar ? { x: this.playerCar.x, z: this.playerCar.z } : null,
+      playerCarPos: this.playerCar ? { x: this.playerCar.physics.x, z: this.playerCar.physics.z } : null,
+      aircraft: [
+        { kind: 'plane', x: this.planeState.x, z: this.planeState.z },
+        { kind: 'helicopter', x: this.heliState.x, z: this.heliState.z },
+      ],
+      isFlying: Boolean(this.activeAircraft),
       nearestBoothId: this.lastNearestId,
       racers: this.raceAICars.map((ai) => ({
         x: ai.handle.root.position.x,
@@ -1212,6 +1484,8 @@ export class CasinoEngine {
     this.camJoystick.x = 0;
     this.camJoystick.y = 0;
     this.sprintJoystick = false;
+    this.boostTouchHeld = false;
+    this.flightVerticalTouch = 0;
     this.isDraggingCamera = false;
   }
 
@@ -1229,6 +1503,7 @@ export class CasinoEngine {
   };
 
   private triggerContextInteract(): void {
+    if (this.activeAircraft) return;
     if (this.isDrivingCar) {
       // En voiture : la touche E lance le départ de course à la ligne
       if (this.isNearRaceStart()) {
@@ -1236,12 +1511,14 @@ export class CasinoEngine {
       }
       return;
     }
-    const candidates: Array<{ type: 'booth' | 'chest' | 'npc' | 'garage' | 'loaner' | 'shop'; dist: number }> = [];
+    const candidates: Array<{ type: 'booth' | 'chest' | 'npc' | 'garage' | 'loaner' | 'shop' | 'aircraft'; dist: number }> = [];
     if (this.lastNearestId) candidates.push({ type: 'booth', dist: this.lastNearestDist });
     if (this.lastNearestChestId) candidates.push({ type: 'chest', dist: this.lastNearestChestDist });
     if (this.lastNearGarage) candidates.push({ type: 'garage', dist: 0.4 });
     if (this.lastNearShop) candidates.push({ type: 'shop', dist: 0.42 });
     if (this.isNearLoaner()) candidates.push({ type: 'loaner', dist: 0.45 });
+    const nearAircraft = this.findNearestParkedAircraft();
+    if (nearAircraft) candidates.push({ type: 'aircraft', dist: 0.44 });
     if (this.lastNearestNpcId) candidates.push({ type: 'npc', dist: this.lastNearestNpcDist + 0.35 });
     candidates.sort((a, b) => a.dist - b.dist);
 
@@ -1250,6 +1527,10 @@ export class CasinoEngine {
 
     if (best.type === 'garage') {
       this.callbacks.onOpenGarageRequest?.();
+      return;
+    }
+    if (best.type === 'aircraft' && nearAircraft) {
+      this.boardAircraft(nearAircraft);
       return;
     }
     if (best.type === 'loaner') {
@@ -1292,23 +1573,30 @@ export class CasinoEngine {
       code === 'KeyD' ||
       code === 'KeyZ' ||
       code === 'KeyQ' ||
+      code === 'KeyE' ||
+      code === 'KeyC' ||
+      code === 'KeyB' ||
       code === 'ArrowUp' ||
       code === 'ArrowDown' ||
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
       code === 'ShiftLeft' ||
       code === 'ShiftRight' ||
+      code === 'ControlLeft' ||
+      code === 'ControlRight' ||
       code === 'Space'
     ) {
       this.keysHeld.add(code);
     }
 
-    if (code === 'Space' && !e.repeat && !this.movementBlocked && !this.isDrivingCar) {
+    if (code === 'Space' && !e.repeat && !this.movementBlocked && !this.isDrivingCar && !this.activeAircraft) {
       e.preventDefault();
       this.triggerDash();
+    } else if (code === 'Space' && this.activeAircraft) {
+      e.preventDefault();
     }
 
-    if (code === 'KeyE' && !e.repeat && !this.movementBlocked) {
+    if (code === 'KeyE' && !e.repeat && !this.movementBlocked && !this.activeAircraft) {
       this.triggerContextInteract();
     }
 
@@ -1350,7 +1638,7 @@ export class CasinoEngine {
     this.dragStartX = e.clientX;
     this.dragStartY = e.clientY;
     this.cameraYaw -= dx * 0.006;
-    const minPitch = this.playerPos.z > 37.0 ? 0.24 : 0.45;
+    const minPitch = isOutdoorCityCoord(this.playerPos.x, this.playerPos.z) ? 0.24 : 0.45;
     this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + dy * 0.004, minPitch, 1.18);
   };
 
@@ -1405,7 +1693,7 @@ export class CasinoEngine {
 
   private onWheel = (e: WheelEvent): void => {
     if (this.screenState !== 'playing' || this.movementBlocked) return;
-    const maxDist = this.playerPos.z > 37.0 ? 19.0 : 15.0;
+    const maxDist = this.activeAircraft ? 28.0 : isOutdoorCityCoord(this.playerPos.x, this.playerPos.z) ? 19.0 : 15.0;
     this.cameraDistance = THREE.MathUtils.clamp(this.cameraDistance + e.deltaY * 0.005, 7.5, maxDist);
   };
 
@@ -1454,6 +1742,7 @@ export class CasinoEngine {
     this.cityWorld.update(this.elapsed);
     this.mezzWorld.update(this.elapsed);
     this.raceWorld.update(this.elapsed);
+    this.airportWorld.update(this.elapsed);
 
     if (this.screenState === 'title') {
       const tourAngle = this.elapsed * 0.16;
@@ -1472,9 +1761,10 @@ export class CasinoEngine {
       this.npcs.update(dt, this.elapsed);
       this.cityActors.update(dt, this.elapsed);
       this.hiddenChests.update(dt, this.elapsed, null);
-      this.particles.update(dt, this.elapsed, 0, 0, false);
+      this.particles.update(dt, this.elapsed, 0, 0, false, false, false, 0);
       this.player.updateAnimation(dt, 0, 0, this.elapsed);
       updateBoothAnimations(this.boothsResult.booths, this.elapsed, null);
+      this.syncAircraftVisuals();
       return;
     }
 
@@ -1498,74 +1788,114 @@ export class CasinoEngine {
     if (!this.movementBlocked) {
       if (Math.abs(this.camJoystick.x) > 0.04 || Math.abs(this.camJoystick.y) > 0.04) {
         this.cameraYaw -= this.camJoystick.x * 2.35 * dt;
-        const minPitch = this.playerPos.z > 37.0 ? 0.24 : 0.45;
+        const minPitch = isOutdoorCityCoord(this.playerPos.x, this.playerPos.z) || this.activeAircraft ? 0.18 : 0.45;
         this.cameraPitch = THREE.MathUtils.clamp(this.cameraPitch + this.camJoystick.y * 1.1 * dt, minPitch, 1.18);
       }
 
-      if (this.isDrivingCar && this.playerCar) {
+      if (this.activeAircraft) {
+        // --- PILOTAGE AVION OU HÉLICOPTÈRE ---
+        const craft = this.getAircraftState(this.activeAircraft);
+        const kb = this.getKeyboardMoveAxis();
+        const rawSteer = Math.max(-1, Math.min(1, -(kb.x + this.moveJoystick.x)));
+        const rawThrottle = Math.max(-1, Math.min(1, -(kb.y + this.moveJoystick.y)));
+        const climbKey = this.keysHeld.has('Space') || this.keysHeld.has('KeyE');
+        const descendKey =
+          this.keysHeld.has('KeyC') || this.keysHeld.has('ControlLeft') || this.keysHeld.has('ControlRight');
+        const verticalInput = this.flightVerticalTouch !== 0
+          ? this.flightVerticalTouch
+          : climbKey && !descendKey
+            ? 1
+            : descendKey && !climbKey
+              ? -1
+              : 0;
+        const wantsBoost =
+          this.keysHeld.has('ShiftLeft') ||
+          this.keysHeld.has('ShiftRight') ||
+          this.keysHeld.has('KeyB') ||
+          this.sprintJoystick ||
+          this.boostTouchHeld;
+
+        stepAircraftPhysics(craft, {
+          throttle: rawThrottle,
+          steer: rawSteer,
+          vertical: verticalInput,
+          wantsBoost,
+          groundY: getGroundYAt(craft.x, craft.z),
+          dt,
+        });
+        isSprinting = craft.boostActive;
+
+        this.playerPos.x = craft.x;
+        this.playerPos.z = craft.z;
+        this.playerYaw = craft.yaw;
+        playerMoving = Math.abs(craft.forwardSpeed) > 0.5 || !craft.onGround;
+
+        if (!this.isDraggingCamera && Math.abs(this.camJoystick.x) < 0.05) {
+          const desiredCamYaw = craft.yaw + (craft.forwardSpeed >= -0.5 ? Math.PI : 0);
+          let diff = desiredCamYaw - this.cameraYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.cameraYaw += diff * (1 - Math.exp(-3.2 * dt));
+        }
+
+        if (craft.boostActive && Math.random() < 0.45) {
+          const fwdX = Math.sin(craft.yaw);
+          const fwdZ = Math.cos(craft.yaw);
+          this.confetti.burst(craft.x - fwdX * 3.4, craft.y + 1.2, craft.z - fwdZ * 3.4, 2);
+        }
+      } else if (this.isDrivingCar && this.playerCar) {
+        // --- CONDUITE RETRAVAILLÉE + NITRO BOOST ---
         const car = this.playerCar;
+        const phys = car.physics;
         const kb = this.getKeyboardMoveAxis();
         const rawSteer = Math.max(-1, Math.min(1, -(kb.x + this.moveJoystick.x)));
         const rawThrottle = Math.max(-1, Math.min(1, -(kb.y + this.moveJoystick.y)));
         const handbrake = this.keysHeld.has('Space');
-        const wantsTurbo =
-          this.keysHeld.has('ShiftLeft') || this.keysHeld.has('ShiftRight') || this.sprintJoystick;
+        const wantsBoost =
+          this.keysHeld.has('ShiftLeft') ||
+          this.keysHeld.has('ShiftRight') ||
+          this.keysHeld.has('KeyB') ||
+          this.sprintJoystick ||
+          this.boostTouchHeld;
         const raceHoldsCar = this.raceStatus === 'countdown';
 
-        if (raceHoldsCar) {
-          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-9 * dt));
-        } else if (wantsTurbo && Math.abs(rawThrottle) > 0.1 && !this.sprintExhausted && this.stamina > 0.5) {
-          isSprinting = true;
-          const drainMultDriving = this.buffs.sprintDrainUntil > this.elapsed ? this.buffs.sprintDrainMult : 1;
-          this.stamina = Math.max(0, this.stamina - 24 * dt * drainMultDriving);
-          if (this.stamina <= 0.1) this.sprintExhausted = true;
-        } else {
-          this.stamina = Math.min(100, this.stamina + 22 * dt);
-          if (this.sprintExhausted && this.stamina >= 25) this.sprintExhausted = false;
-        }
+        const onGrassCircuit =
+          this.raceStatus === 'racing' &&
+          isInCircuitRegion(phys.x, phys.z) &&
+          !isOnRaceTrack(phys.x, phys.z);
 
-        const topSpeed = car.config.maxSpeed * (isSprinting ? 1.32 : 1.0);
-        const reverseTop = -car.config.maxSpeed * 0.45;
+        const stepRes = stepCarPhysics(phys, {
+          throttle: raceHoldsCar ? 0 : rawThrottle,
+          steer: raceHoldsCar ? 0 : rawSteer,
+          handbrake: raceHoldsCar ? true : handbrake,
+          wantsBoost: raceHoldsCar ? false : wantsBoost,
+          maxSpeed: car.config.maxSpeed,
+          accel: car.config.accel,
+          turnSpeed: car.config.turnSpeed,
+          speedLimit: onGrassCircuit ? 9.5 : undefined,
+          dt,
+        });
+        car.isDrifting = stepRes.isDrifting;
+        isSprinting = phys.boostActive;
 
-        if (handbrake) {
-          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-9 * dt));
-        } else if (rawThrottle > 0.06) {
-          car.speed = Math.min(topSpeed, car.speed + car.config.accel * (isSprinting ? 1.35 : 1) * rawThrottle * dt);
-        } else if (rawThrottle < -0.06) {
-          if (car.speed > 1.2) {
-            car.speed = Math.max(0, car.speed - car.config.accel * 1.9 * dt);
-          } else {
-            car.speed = Math.max(reverseTop, car.speed + car.config.accel * 0.75 * rawThrottle * dt);
-          }
-        } else {
-          car.speed = THREE.MathUtils.lerp(car.speed, 0, 1 - Math.exp(-3.4 * dt));
-          if (Math.abs(car.speed) < 0.05) car.speed = 0;
-        }
-
-        const speedFactor = Math.min(1, Math.abs(car.speed) / 4.2);
-        const steerSign = car.speed >= -0.2 ? 1 : -1;
-        car.yaw += rawSteer * steerSign * car.config.turnSpeed * (0.35 + 0.65 * speedFactor) * dt;
-
-        const dirX = Math.sin(car.yaw);
-        const dirZ = Math.cos(car.yaw);
-        const stepDist = car.speed * dt;
-        const subSteps = Math.max(1, Math.ceil(Math.abs(stepDist) / 0.3));
-        let cx = car.x;
-        let cz = car.z;
+        const stepDist = Math.hypot(stepRes.moveX, stepRes.moveZ);
+        const subSteps = Math.max(1, Math.ceil(stepDist / 0.3));
+        let cx = phys.x;
+        let cz = phys.z;
         for (let s = 0; s < subSteps; s++) {
           const next = resolveCircleObstacles(
-            { x: cx + (dirX * stepDist) / subSteps, z: cz + (dirZ * stepDist) / subSteps },
+            { x: cx + stepRes.moveX / subSteps, z: cz + stepRes.moveZ / subSteps },
             1.28,
             ALL_STATIC_OBSTACLES,
             undefined,
             undefined,
-            [CITY_MAIN_ZONE, ...DRIVE_ZONES],
+            [...CITY_DRIVABLE_ZONES, ...DRIVE_ZONES],
           );
           cx = next.x;
           cz = next.z;
         }
 
-        // Gentle traffic car separation so player car doesn't lock onto traffic
+        // Séparation douce avec le trafic urbain
         for (let i = 0; i < this.cityActors.cars.length; i++) {
           const tc = this.cityActors.cars[i];
           const dx = cx - tc.x;
@@ -1575,49 +1905,50 @@ export class CasinoEngine {
             const push = (2.6 - dist) * 0.6;
             cx += (dx / dist) * push;
             cz += (dz / dist) * push;
-            car.speed *= 0.85;
+            phys.speed *= 0.85;
+            phys.lateralSpeed *= 0.6;
           }
         }
 
-        const moved = Math.hypot(cx - car.x, cz - car.z);
-        if (Math.abs(stepDist) > 0.05 && moved < Math.abs(stepDist) * 0.35) {
-          // Contact mur : pénalité douce (la voiture glisse au lieu de caler)
-          car.speed *= this.raceStatus === 'racing' ? 0.62 : 0.45;
+        const moved = Math.hypot(cx - phys.x, cz - phys.z);
+        if (stepDist > 0.04 && moved < stepDist * 0.4) {
+          phys.speed *= this.raceStatus === 'racing' ? 0.68 : 0.55;
+          phys.lateralSpeed *= 0.4;
         }
 
-        // Pelouse lente : hors piste sur le circuit, la voiture est freinée
-        if (
-          this.raceStatus === 'racing' &&
-          isInCircuitRegion(car.x, car.z) &&
-          !isOnRaceTrack(car.x, car.z)
-        ) {
-          car.speed = Math.min(car.speed, 8.5);
-        }
-
-        car.x = cx;
-        car.z = cz;
-        car.wheelPhase += (car.speed / 0.34) * dt;
-        car.handle.root.position.set(car.x, getGroundYAt(car.x, car.z), car.z);
-        car.handle.root.rotation.y = car.yaw;
+        phys.x = cx;
+        phys.z = cz;
+        car.handle.root.position.set(phys.x, getGroundYAt(phys.x, phys.z), phys.z);
+        car.handle.root.rotation.y = phys.yaw;
+        car.handle.bodyGroup.rotation.x = phys.bodyPitch;
+        car.handle.bodyGroup.rotation.z = phys.bodyRoll;
         for (let w = 0; w < car.handle.wheels.length; w++) {
-          car.handle.wheels[w].rotation.x = car.wheelPhase;
+          car.handle.wheels[w].rotation.x = phys.wheelPhase;
+        }
+        for (let f = 0; f < car.handle.boostFlames.length; f++) {
+          car.handle.boostFlames[f].visible = phys.boostActive;
+          if (phys.boostActive) {
+            car.handle.boostFlames[f].scale.setScalar(0.85 + Math.sin(this.elapsed * 30 + f) * 0.25);
+          }
         }
 
-        this.playerPos.x = car.x;
-        this.playerPos.z = car.z;
-        this.playerYaw = car.yaw;
-        playerMoving = Math.abs(car.speed) > 0.4;
+        this.playerPos.x = phys.x;
+        this.playerPos.z = phys.z;
+        this.playerYaw = phys.yaw;
+        playerMoving = Math.abs(phys.speed) > 0.4;
 
-        if (!this.isDraggingCamera && Math.abs(this.camJoystick.x) < 0.05 && Math.abs(car.speed) > 1.2) {
-          const desiredCamYaw = car.yaw + (car.speed >= 0 ? Math.PI : 0);
+        if (!this.isDraggingCamera && Math.abs(this.camJoystick.x) < 0.05 && Math.abs(phys.speed) > 1.0) {
+          const desiredCamYaw = phys.yaw + (phys.speed >= 0 ? Math.PI : 0);
           let diff = desiredCamYaw - this.cameraYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          this.cameraYaw += diff * (1 - Math.exp(-2.8 * dt));
+          this.cameraYaw += diff * (1 - Math.exp(-3.4 * dt));
         }
 
-        if (isSprinting && Math.random() < 0.35) {
-          this.confetti.burst(car.x - dirX * 1.9, 0.45, car.z - dirZ * 1.9, 2);
+        if ((phys.boostActive || stepRes.isDrifting) && Math.random() < (phys.boostActive ? 0.48 : 0.22)) {
+          const dirX = Math.sin(phys.yaw);
+          const dirZ = Math.cos(phys.yaw);
+          this.confetti.burst(phys.x - dirX * 1.95, 0.48, phys.z - dirZ * 1.95, phys.boostActive ? 3 : 1);
         }
       } else {
         const kb = this.getKeyboardMoveAxis();
@@ -1719,15 +2050,37 @@ export class CasinoEngine {
       }
     } else {
       this.stamina = Math.min(100, this.stamina + 22 * dt);
-      if (this.playerCar && this.isDrivingCar) {
-        this.playerCar.speed = THREE.MathUtils.lerp(this.playerCar.speed, 0, 1 - Math.exp(-6 * dt));
+      if (this.activeAircraft) {
+        const craft = this.getAircraftState(this.activeAircraft);
+        stepAircraftPhysics(craft, {
+          throttle: 0,
+          steer: 0,
+          vertical: 0,
+          wantsBoost: false,
+          groundY: getGroundYAt(craft.x, craft.z),
+          dt,
+        });
+      } else if (this.playerCar && this.isDrivingCar) {
+        this.playerCar.physics.speed = THREE.MathUtils.lerp(this.playerCar.physics.speed, 0, 1 - Math.exp(-6 * dt));
+        this.playerCar.physics.boostActive = false;
       } else {
         this.player.updateAnimation(dt, 0, 0, this.elapsed);
       }
     }
 
+    // Fait tourner doucement les hélices/rotors des aéronefs garés ou pilotés et synchronise leurs meshes
+    if (this.activeAircraft !== 'plane') {
+      this.planeState.rotorPhase += 1.2 * dt;
+    }
+    if (this.activeAircraft !== 'helicopter') {
+      this.heliState.rotorPhase += 1.8 * dt;
+    }
+    this.syncAircraftVisuals();
+
     this.npcs.update(dt, this.elapsed, this.talkingNpcId, this.playerPos);
     this.cityActors.update(dt, this.elapsed, this.playerPos);
+    const snowCraft = this.activeAircraft ? this.getAircraftState(this.activeAircraft) : null;
+    const snowOutdoors = isOutdoorCityCoord(this.playerPos.x, this.playerPos.z) || isInAirportRegion(this.playerPos.x, this.playerPos.z) || Boolean(snowCraft);
     this.particles.update(
       dt,
       this.elapsed,
@@ -1735,6 +2088,8 @@ export class CasinoEngine {
       this.playerPos.z,
       playerMoving,
       isSprinting || this.dashTimer > 0,
+      snowOutdoors,
+      snowCraft ? snowCraft.y : 0,
     );
 
     const collectedPickups = this.candyPickups.update(dt, this.elapsed, this.playerPos);
@@ -1802,6 +2157,7 @@ export class CasinoEngine {
     if (this.hudSyncTimer >= 0.1) {
       this.hudSyncTimer = 0;
       this.syncDrivingHud(false);
+      this.syncFlyingHud(false);
       this.callbacks.onMovementHudUpdate?.({
         stamina: Math.round(this.stamina),
         dashCooldownRatio: Math.max(0, Math.min(1, this.dashCooldown / 1.35)),
@@ -1815,15 +2171,26 @@ export class CasinoEngine {
       this.emitMinimapSnapshot();
     }
 
-    // Subtle speed-responsive FOV kick
-    const desiredFov = this.baseFov + (this.dashTimer > 0 ? 5.5 : isSprinting ? 3.5 : 0);
+    // Speed-responsive FOV kick (sprint, dash, Nitro Boost, postcombustion avion)
+    const desiredFov =
+      this.baseFov +
+      (this.activeAircraft && isSprinting
+        ? 7.5
+        : this.isDrivingCar && isSprinting
+          ? 6.0
+          : this.dashTimer > 0
+            ? 5.5
+            : isSprinting
+              ? 3.5
+              : 0);
     if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, desiredFov, 1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
     }
 
     // Smooth indoor/outdoor sky, fog, framing, and directional shadow target
-    const isOutdoors = this.playerPos.z > 37.0;
+    const activeCraft = this.activeAircraft ? this.getAircraftState(this.activeAircraft) : null;
+    const isOutdoors = isOutdoorCityCoord(this.playerPos.x, this.playerPos.z) || isInAirportRegion(this.playerPos.x, this.playerPos.z) || Boolean(activeCraft);
     if (isOutdoors !== this.wasOutdoors) {
       this.wasOutdoors = isOutdoors;
       if (isOutdoors) {
@@ -1839,26 +2206,28 @@ export class CasinoEngine {
     const bgColor = this.scene.background as THREE.Color;
     bgColor.lerp(isOutdoors ? _outdoorSkyColor : _indoorSkyColor, envDamp);
     this.sceneFog.color.copy(bgColor);
-    const targetFogDensity = isOutdoors ? 0.0036 : 0.011;
+    const targetFogDensity = activeCraft ? 0.0022 : isOutdoors ? 0.0036 : 0.011;
     this.sceneFog.density = THREE.MathUtils.lerp(this.sceneFog.density, targetFogDensity, envDamp);
     this.hemiLight.color.lerp(isOutdoors ? _outdoorHemiSky : _indoorHemiSky, envDamp);
     this.hemiLight.groundColor.lerp(isOutdoors ? _outdoorHemiGround : _indoorHemiGround, envDamp);
     const targetHemiInt = this.isSoftwareGl ? 1.38 : isOutdoors ? 1.42 : 1.0;
     this.hemiLight.intensity = THREE.MathUtils.lerp(this.hemiLight.intensity, targetHemiInt, envDamp);
 
+    const targetGroundY = activeCraft ? activeCraft.y : getGroundYAt(this.playerPos.x, this.playerPos.z);
     this.keyLight.target.position.set(this.playerPos.x, getGroundYAt(this.playerPos.x, this.playerPos.z), this.playerPos.z);
-    this.keyLight.position.set(this.playerPos.x + 14, isOutdoors ? 24 : 18, this.playerPos.z + 12);
+    this.keyLight.position.set(this.playerPos.x + 14, isOutdoors ? 28 : 18, this.playerPos.z + 12);
     this.keyLight.target.updateMatrixWorld();
 
     const camOut = stepSpringArmCamera(this.camRig, {
       playerX: this.playerPos.x,
       playerZ: this.playerPos.z,
-      groundY: getGroundYAt(this.playerPos.x, this.playerPos.z),
+      groundY: targetGroundY,
       camGroundY: getGroundYAt,
       cameraYaw: this.cameraYaw,
       cameraPitch: this.cameraPitch,
       desiredDistance: this.cameraDistance,
       isDriving: this.isDrivingCar,
+      isFlying: Boolean(activeCraft),
       isOutdoors,
       blockers: CAMERA_BLOCKERS,
       dt,
@@ -1928,6 +2297,7 @@ export class CasinoEngine {
     this.cityActors.dispose();
     this.mezzWorld.dispose();
     this.raceWorld.dispose();
+    this.airportWorld.dispose();
     this.clearRaceAICars();
     this.boothsResult.disposables.forEach((d) => d.dispose());
     this.hiddenChests.dispose();

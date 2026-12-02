@@ -1,9 +1,18 @@
 import {
+  AIRPORT_OBSTACLES,
+  AIRPORT_WALKABLE_ZONES,
+  HELIPAD_SPOT,
+  RUNWAY_RECT,
+  isInAirportRegion,
+} from './airportLayout';
+import {
   CITY_STATIC_OBSTACLES,
   CITY_WALKABLE_ZONES,
   GARAGE_BOUNDS,
   GARAGE_INTERACT_SPOT,
+  ICE_RINK_BOUNDS,
   isInsideInterior,
+  isOutdoorCityCoord,
 } from './cityLayout';
 import {
   MEZZANINE_OBSTACLES,
@@ -43,12 +52,14 @@ export const ALL_WALKABLE_ZONES: WalkableZone[] = [
   ...CITY_WALKABLE_ZONES,
   ...MEZZANINE_WALKABLE_ZONES,
   CIRCUIT_ZONE,
+  ...AIRPORT_WALKABLE_ZONES,
 ];
 export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
   ...STATIC_OBSTACLES,
   ...CITY_STATIC_OBSTACLES,
   ...MEZZANINE_OBSTACLES,
   ...CIRCUIT_OBSTACLES,
+  ...AIRPORT_OBSTACLES,
 ];
 
 /**
@@ -252,8 +263,18 @@ export function isNearGarage(pos: Vec2XZ): boolean {
  * for current XZ coordinates.
  */
 export function getRoomLabelAt(pos: Vec2XZ): string {
-  // Exterior Candy City districts (z > 37)
-  if (pos.z > 37) {
+  // Exterior Candy City, Airport & Circuit districts
+  if (isOutdoorCityCoord(pos.x, pos.z)) {
+    if (isInAirportRegion(pos.x, pos.z)) {
+      if (pos.x >= RUNWAY_RECT.minX && pos.x <= RUNWAY_RECT.maxX && pos.z >= RUNWAY_RECT.minZ && pos.z <= RUNWAY_RECT.maxZ) {
+        return 'Piste de Décollage · 18/36';
+      }
+      if (Math.hypot(pos.x - HELIPAD_SPOT.x, pos.z - HELIPAD_SPOT.z) <= HELIPAD_SPOT.radius + 1.2) {
+        return 'Héliport Candy Wing';
+      }
+      if (pos.x < 85) return "Route de l'Aérodrome";
+      return 'Aérodrome Candy Wing';
+    }
     if (isInCircuitRegion(pos.x, pos.z)) {
       if (
         pos.x >= BET_PAVILION.minX &&
@@ -276,6 +297,31 @@ export function getRoomLabelAt(pos: Vec2XZ): string {
     }
     const interior = isInsideInterior(pos);
     if (interior) return interior.name;
+
+    if (
+      pos.x >= ICE_RINK_BOUNDS.minX &&
+      pos.x <= ICE_RINK_BOUNDS.maxX &&
+      pos.z >= ICE_RINK_BOUNDS.minZ &&
+      pos.z <= ICE_RINK_BOUNDS.maxZ
+    ) {
+      return 'Grande Patinoire de Noël';
+    }
+
+    if (pos.x < -98 && pos.z >= 70 && pos.z <= 86 && pos.x >= -121) {
+      return 'Place du Marché de Noël';
+    }
+    if (pos.x <= -72 && pos.z < 50.8) {
+      if (pos.z >= 10.8 && pos.z <= 21.2) return "Boulevard de l'Étoile Polaire";
+      return 'Quartier Nord-Ouest · Candy City';
+    }
+    if (pos.x <= -72 && pos.z > 105.2) {
+      if (pos.z >= 142.8 && pos.z <= 153.2) return 'Boulevard des Sapins';
+      return 'Quartier de la Patinoire';
+    }
+    if (pos.x <= -72) return 'Faubourg Polaire · Ouest';
+    if (pos.x >= 53 && pos.z > 105.2) return 'Promenade des Aviateurs';
+    if (pos.x < -44 && pos.z <= 38.5) return 'Parc Ouest du Casino';
+
     if (pos.z <= 38.2 && Math.abs(pos.x) <= 4.5) return 'Porte du Casino';
     if (pos.z < 50.8 && Math.abs(pos.x) < 26) return 'Parvis du Candy Casino';
     if (pos.z < 50.8) return 'Esplanade Nord';

@@ -110,7 +110,10 @@ export function buildRaceWorld(): RaceWorldResult {
 
   // --- Matériaux ---
   const grassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2c6e49, roughness: 0.94, metalness: 0.0, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: 0xdde8f4, roughness: 0.92, metalness: 0.0, flatShading: true }),
+  );
+  const snowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02, flatShading: true }),
   );
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x232733, roughness: 0.85, metalness: 0.05 }),
@@ -404,6 +407,10 @@ export function buildRaceWorld(): RaceWorldResult {
   standRoof.position.set(-2.4, 4.6, 0);
   standRoof.rotation.z = 0.12;
   standGroup.add(standRoof);
+  const standRoofSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(7.75, 0.22, GRANDSTAND.halfD * 2 + 0.95)), snowMat);
+  standRoofSnow.position.set(-2.43, 4.86, 0);
+  standRoofSnow.rotation.z = 0.12;
+  standGroup.add(standRoofSnow);
   for (const sz of [-11.0, 11.0]) {
     const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 4.6, 8)), darkTrimMat);
     pole.position.set(-5.6, 2.3, sz);
@@ -455,6 +462,10 @@ export function buildRaceWorld(): RaceWorldResult {
     roof.position.set(px, 3.1, pz);
     roof.rotation.y = Math.PI / 4;
     group.add(roof);
+    const roofSnow = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(3.0, 1.05, 4)), snowMat);
+    roofSnow.position.set(px, 3.3, pz);
+    roofSnow.rotation.y = Math.PI / 4;
+    group.add(roofSnow);
     for (const [ox, oz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
       const pPost = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 6)), darkTrimMat);
       pPost.position.set(px + ox, 1.25, pz + oz);
@@ -511,6 +522,9 @@ export function buildRaceWorld(): RaceWorldResult {
   pavRoof.position.set(pavCx, wallH + 0.5, pavCz);
   pavRoof.castShadow = true;
   group.add(pavRoof);
+  const pavRoofSnow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(pavW + 0.96, 0.24, pavD + 0.96)), snowMat);
+  pavRoofSnow.position.set(pavCx, wallH + 0.81, pavCz);
+  group.add(pavRoofSnow);
 
   const pavTex = trackTex(createSignTexture('PAVILLON DES PARIS', 'TOTALISATEUR · COTES JUSQU’À ×7.5', '#431407', '#fb923c'));
   const pavSignMat = trackMat(
@@ -646,11 +660,17 @@ export function buildRaceWorld(): RaceWorldResult {
     greenBulbBack.material = gMat;
   };
 
-  // --- 10. Décor : arbres & collines lointaines ---
+  // --- 10. Décor : sapins de Noël enneigés avec guirlandes ---
   const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.34, 1.8, 7));
   const foliageGeo = trackGeo(new THREE.ConeGeometry(1.5, 2.6, 7));
+  const treeSnowGeo = trackGeo(new THREE.ConeGeometry(1.26, 1.85, 7));
+  const treeGarlandGeo = trackGeo(new THREE.TorusGeometry(1.06, 0.06, 6, 16));
+  const treeStarGeo = trackGeo(new THREE.OctahedronGeometry(0.25, 0));
   const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9, flatShading: true }));
   const foliageMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85, flatShading: true }));
+  const garlandGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.5, roughness: 0.22 }),
+  );
   const treeSpots: Array<[number, number]> = [
     [-30, 132],
     [30, 132],
@@ -661,7 +681,8 @@ export function buildRaceWorld(): RaceWorldResult {
     [-50, 168],
     [50, 168],
   ];
-  for (const [tx, tz] of treeSpots) {
+  for (let i = 0; i < treeSpots.length; i++) {
+    const [tx, tz] = treeSpots[i];
     const trunk = new THREE.Mesh(trunkGeo, trunkMat);
     trunk.position.set(tx, 0.9, tz);
     trunk.castShadow = true;
@@ -670,6 +691,16 @@ export function buildRaceWorld(): RaceWorldResult {
     foliage.position.set(tx, 3.0, tz);
     foliage.castShadow = true;
     group.add(foliage);
+    const tSnow = new THREE.Mesh(treeSnowGeo, snowMat);
+    tSnow.position.set(tx, 3.42, tz);
+    group.add(tSnow);
+    const garland = new THREE.Mesh(treeGarlandGeo, i % 2 === 0 ? garlandGlowMat : redLightMat);
+    garland.position.set(tx, 2.58, tz);
+    garland.rotation.set(Math.PI / 2 + 0.22, 0, i * 0.6);
+    group.add(garland);
+    const star = new THREE.Mesh(treeStarGeo, garlandGlowMat);
+    star.position.set(tx, 4.5, tz);
+    group.add(star);
   }
 
   const flagColors = [0xf43f5e, 0xfacc15, 0x10b981, 0x38bdf8, 0xc084fc];

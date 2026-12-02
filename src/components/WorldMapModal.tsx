@@ -128,7 +128,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div
                 className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
-                  snapshot.playerZ > 37 && currentRoom !== 'Garage Candy Motors'
+                  (snapshot.playerZ > 37 || snapshot.playerX < -44) && currentRoom !== 'Garage Candy Motors'
                     ? 'bg-[#0f2942] border-sky-300'
                     : 'bg-[#172036] border-sky-400/40'
                 }`}
@@ -224,6 +224,110 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   data-testid="teleport-circuit"
                   onClick={() => onTeleport('circuit')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-orange-400 text-slate-950 hover:bg-orange-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Aller
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 sm:col-span-2 ${
+                  currentRoom.includes('Aérodrome') || currentRoom.includes('Piste') || currentRoom.includes('Héliport')
+                    ? 'bg-[#09323d] border-teal-300'
+                    : 'bg-[#0b1f29] border-teal-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-teal-200 truncate">
+                    Aérodrome Candy Wing
+                  </div>
+                  <div className="text-[11px] text-teal-200/75 truncate">
+                    Piste de décollage, Avion & Hélicoptère pilotables
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-airport"
+                  onClick={() => onTeleport('airport')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-teal-400 text-slate-950 hover:bg-teal-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Décoller
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  currentRoom.includes('Marché de Noël') || currentRoom.includes('Faubourg Polaire')
+                    ? 'bg-[#3b0f1b] border-rose-300'
+                    : 'bg-[#260b14] border-rose-400/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-rose-200 truncate">
+                    Marché de Noël
+                  </div>
+                  <div className="text-[11px] text-rose-200/75 truncate">
+                    Chalets, sapin & faubourg ouest
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-west-market"
+                  onClick={() => onTeleport('west-market')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-rose-400 text-slate-950 hover:bg-rose-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Aller
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                  currentRoom.includes('Patinoire')
+                    ? 'bg-[#0c354c] border-sky-300'
+                    : 'bg-[#0c2130] border-sky-400/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-sky-200 truncate">
+                    Patinoire de Noël
+                  </div>
+                  <div className="text-[11px] text-sky-200/75 truncate">
+                    Glace illuminée & quartier sud-ouest
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-ice-rink"
+                  onClick={() => onTeleport('ice-rink')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Glisser
+                </button>
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 sm:col-span-2 ${
+                  currentRoom.includes('Nord-Ouest') || currentRoom.includes('Étoile Polaire')
+                    ? 'bg-[#103025] border-emerald-300'
+                    : 'bg-[#0b1f18] border-emerald-400/40'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-emerald-200 truncate">
+                    Quartier Nord-Ouest · Chalet du Père Noël
+                  </div>
+                  <div className="text-[11px] text-emerald-200/75 truncate">
+                    Atelier des Jouets, Musée du Sucre & Parc Ouest
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-nw-quarter"
+                  onClick={() => onTeleport('nw-quarter')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-emerald-400 text-slate-950 hover:bg-emerald-300 cursor-pointer shrink-0"
                 >
                   <Navigation className="w-3 h-3" />
                   Aller

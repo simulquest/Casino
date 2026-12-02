@@ -1,4 +1,11 @@
-import { CITY_ROADS, GARAGE_BOUNDS, ENTERABLE_INTERIORS } from './cityLayout';
+import { getAirportGroundY, isInAirportRegion } from './airportLayout';
+import {
+  CITY_ROADS,
+  GARAGE_BOUNDS,
+  ENTERABLE_INTERIORS,
+  ICE_RINK_BOUNDS,
+  isOutdoorCityCoord,
+} from './cityLayout';
 import { getMezzanineGroundY } from './mezzanineLayout';
 import { isInCircuitRegion, getCircuitGroundY } from './raceLayout';
 
@@ -28,15 +35,16 @@ function getInteriorGroundY(x: number, z: number): number | null {
 /**
  * Hauteur du sol (Y) en fonction de la position XZ :
  * rez-de-chaussée du palais, ville, garage, intérieurs accessibles,
- * étage mezzanine (rampe d'escalier incluse) et circuit de course.
+ * patinoire, étage mezzanine (rampe d'escalier incluse), circuit de course et aérodrome.
  */
 export function getGroundYAt(x: number, z: number): number {
   const mezz = getMezzanineGroundY(x, z);
   if (mezz !== null) return mezz;
+  if (isInAirportRegion(x, z)) return getAirportGroundY(x, z);
   if (isInCircuitRegion(x, z)) return getCircuitGroundY(x, z);
   const interior = getInteriorGroundY(x, z);
   if (interior !== null) return interior;
-  if (z <= 37.05) return 0;
+  if (!isOutdoorCityCoord(x, z)) return 0;
   if (
     x >= GARAGE_BOUNDS.minX &&
     x <= GARAGE_BOUNDS.maxX &&
@@ -54,8 +62,15 @@ export function getGroundYAt(x: number, z: number): number {
       return 0.02;
     }
   }
-  if (z < 50.8 && Math.abs(x) < 14) return 0.092;
+  if (
+    x >= ICE_RINK_BOUNDS.minX &&
+    x <= ICE_RINK_BOUNDS.maxX &&
+    z >= ICE_RINK_BOUNDS.minZ &&
+    z <= ICE_RINK_BOUNDS.maxZ
+  ) {
+    return 0.095;
+  }
+  if (z >= 37 && z < 50.8 && Math.abs(x) < 14) return 0.092;
   if (Math.abs(x) <= 12.5 && z >= 65.5 && z <= 90.5) return 0.095;
-  if (z >= 50.8) return 0.08;
   return 0.08;
 }

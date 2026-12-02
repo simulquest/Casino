@@ -14,15 +14,17 @@ export interface MinimapSnapshot {
   npcs: Array<{ x: number; z: number }>;
   cityCars?: Array<{ x: number; z: number }>;
   playerCarPos?: { x: number; z: number } | null;
+  aircraft?: Array<{ kind: 'plane' | 'helicopter'; x: number; z: number }>;
+  isFlying?: boolean;
   nearestBoothId: string | null;
   racers?: Array<{ x: number; z: number }>;
   nextGate?: { x: number; z: number } | null;
 }
 
-export const CITY_MAP_MIN_X = -75;
-export const CITY_MAP_MAX_X = 75;
-export const CITY_MAP_MIN_Z = 28;
-export const CITY_MAP_MAX_Z = 125;
+export const CITY_MAP_MIN_X = -150;
+export const CITY_MAP_MAX_X = 86;
+export const CITY_MAP_MIN_Z = 2;
+export const CITY_MAP_MAX_Z = 172;
 
 export interface MapBounds {
   minX: number;
@@ -31,9 +33,10 @@ export interface MapBounds {
   maxZ: number;
 }
 
-/** Bornes d'affichage de l'étage Mezzanine et du Circuit Vitesse Bonbon. */
+/** Bornes d'affichage de l'étage Mezzanine, Circuit et Aérodrome. */
 export const MEZZANINE_MAP_BOUNDS = { minX: 38, maxX: 90, minZ: -64, maxZ: 6 };
 export const CIRCUIT_MAP_BOUNDS = { minX: -52, maxX: 52, minZ: 123, maxZ: 188 };
+export const AIRPORT_MAP_BOUNDS = { minX: 70, maxX: 150, minZ: 42, maxZ: 188 };
 
 /** Projette des coordonnées monde selon des bornes arbitraires (étage, circuit...). */
 export function boundsToWorldToMinimap(
