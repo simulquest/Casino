@@ -2,12 +2,32 @@ import * as THREE from 'three';
 import {
   AIRPORT_BOUNDS,
   AIRPORT_CONNECTOR_ZONE,
+  ALL_HELIPADS,
+  APRON_CENTRAL_RECT,
   APRON_RECT,
+  CONTROLLABLE_AIRCRAFT_SLOTS,
   CONTROL_TOWER,
   HANGAR_BUILDING,
-  HELIPAD_SPOT,
+  HANGAR_EAST_BUILDING,
+  RUNWAY_EAST_RECT,
   RUNWAY_RECT,
+  TERMINAL_BUILDING,
 } from '../game/airportLayout';
+
+export interface AircraftLiveryPalette {
+  fuselage: number;
+  stripe: number;
+  accent: number;
+}
+
+export const AIRCRAFT_LIVERIES: Record<string, AircraftLiveryPalette> = {
+  candy: { fuselage: 0xf8fafc, stripe: 0xe11d48, accent: 0xf59e0b },
+  'polar-jet': { fuselage: 0xe0f2fe, stripe: 0x0284c7, accent: 0xfbbf24 },
+  'vip-blue': { fuselage: 0x0284c7, stripe: 0xfbbf24, accent: 0x38bdf8 },
+  'alpine-rescue': { fuselage: 0xf8fafc, stripe: 0x10b981, accent: 0xef4444 },
+  'ai-cargo': { fuselage: 0xfef3c7, stripe: 0x7c3aed, accent: 0xf59e0b },
+  'ai-patrol': { fuselage: 0x1e293b, stripe: 0xf59e0b, accent: 0x38bdf8 },
+};
 
 export interface AircraftMeshHandle {
   root: THREE.Group;
@@ -21,17 +41,17 @@ export interface AircraftMeshHandle {
 
 export interface AirportWorldSystem {
   group: THREE.Group;
-  planeMesh: AircraftMeshHandle;
-  heliMesh: AircraftMeshHandle;
+  controllableMeshes: Record<string, AircraftMeshHandle>;
+  aiMeshes: Record<string, AircraftMeshHandle>;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
 
 /**
- * Construit l'Avion Bonbon Express (silhouette composite 10+ pièces : fuselage, ailes en flèche,
- * empennage, verrière cockpit, train d'atterrissage, hélice tri-pale & postcombustion).
+ * Construit un avion bas-poly détaillé (fuselage, nez, verrière, ailes, feux nav, train, hélice, postcombustion).
  */
-export function buildAirplaneMesh(): AircraftMeshHandle {
+export function buildAirplaneMesh(liveryKey = 'candy'): AircraftMeshHandle {
+  const palette = AIRCRAFT_LIVERIES[liveryKey] ?? AIRCRAFT_LIVERIES.candy;
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -48,13 +68,13 @@ export function buildAirplaneMesh(): AircraftMeshHandle {
   root.add(craftGroup);
 
   const fuselageMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38, metalness: 0.25, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: palette.fuselage, roughness: 0.38, metalness: 0.25, flatShading: true }),
   );
   const stripeMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.42, metalness: 0.2, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: palette.stripe, roughness: 0.42, metalness: 0.2, flatShading: true }),
   );
   const goldMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28, metalness: 0.65, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.28, metalness: 0.65, flatShading: true }),
   );
   const canopyMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.14, metalness: 0.6, flatShading: true }),
@@ -90,7 +110,7 @@ export function buildAirplaneMesh(): AircraftMeshHandle {
   fuselage.castShadow = true;
   craftGroup.add(fuselage);
 
-  // Bande décorative Candy Red
+  // Bande décorative latérale
   const belt = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.42, 0.24, 4.4)), stripeMat);
   belt.position.set(0, 1.35, -0.1);
   craftGroup.add(belt);
@@ -128,15 +148,25 @@ export function buildAirplaneMesh(): AircraftMeshHandle {
   strobeR.position.set(4.12, 1.38, 0.4);
   craftGroup.add(strobeR);
 
-  // 5) Empennage arrière (dérive verticale + stabilisateur horizontal)
+  // 5) Empennage arrière
   const hStab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.12, 0.85)), stripeMat);
   hStab.position.set(0, 1.52, -2.55);
   craftGroup.add(hStab);
 
-  const vFin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 1.28, 1.05)), stripeMat);
-  vFin.position.set(0, 2.08, -2.5);
-  vFin.castShadow = true;
-  craftGroup.add(vFin);
+  if (liveryKey === 'polar-jet') {
+    // Twin vertical tail fins for the Jet Étoile Polaire
+    for (const tx of [-0.9, 0.9]) {
+      const fin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 1.25, 1.05)), stripeMat);
+      fin.position.set(tx, 2.08, -2.52);
+      fin.rotation.z = tx > 0 ? -0.18 : 0.18;
+      craftGroup.add(fin);
+    }
+  } else {
+    const vFin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 1.28, 1.05)), stripeMat);
+    vFin.position.set(0, 2.08, -2.5);
+    vFin.castShadow = true;
+    craftGroup.add(vFin);
+  }
 
   // 6) Train d'atterrissage tricycle
   const strutGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.85, 6));
@@ -200,10 +230,10 @@ export function buildAirplaneMesh(): AircraftMeshHandle {
 }
 
 /**
- * Construit l'Hélico Guimauve VIP (silhouette composite 10+ pièces : cabine arrondie,
- * bulle cockpit vitrée, patins d'atterrissage, poutre de queue, rotor principal quadri-pale & anticouple).
+ * Construit un hélicoptère bas-poly (cabine, bulle vitrée, nacelles, patins, rotor principal & anticouple).
  */
-export function buildHelicopterMesh(): AircraftMeshHandle {
+export function buildHelicopterMesh(liveryKey = 'vip-blue'): AircraftMeshHandle {
+  const palette = AIRCRAFT_LIVERIES[liveryKey] ?? AIRCRAFT_LIVERIES['vip-blue'];
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -220,10 +250,10 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
   root.add(craftGroup);
 
   const hullMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.35, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: palette.fuselage, roughness: 0.35, metalness: 0.35, flatShading: true }),
   );
   const accentMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.3, metalness: 0.55, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: palette.stripe, roughness: 0.3, metalness: 0.45, flatShading: true }),
   );
   const glassMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.14, metalness: 0.65, flatShading: true }),
@@ -233,6 +263,9 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
   );
   const rotorMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.6 }));
   const flameMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.88 }));
+  const strobeMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: palette.accent, emissive: palette.accent, emissiveIntensity: 1.5 }),
+  );
   const shadowMat = trackMat(
     new THREE.MeshBasicMaterial({ color: 0x09040a, transparent: true, opacity: 0.32, depthWrite: false }),
   );
@@ -247,6 +280,11 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
   cabin.position.set(0, 1.38, 0.25);
   cabin.castShadow = true;
   craftGroup.add(cabin);
+
+  // Bande latérale
+  const band = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.98, 0.3, 2.7)), accentMat);
+  band.position.set(0, 1.25, 0.15);
+  craftGroup.add(band);
 
   // 2) Bulle cockpit avant (+Z)
   const noseBubble = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.95, 10, 8)), glassMat);
@@ -279,7 +317,7 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
     }
   }
 
-  // 5) Poutre de queue (-Z) & dérive verticale
+  // 5) Poutre de queue (-Z) & dérive verticale + feu anti-collision
   const boomGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.34, 3.3, 8));
   boomGeo.rotateX(Math.PI / 2);
   const boom = new THREE.Mesh(boomGeo, hullMat);
@@ -290,6 +328,10 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
   const tailFin = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 1.05, 0.68)), accentMat);
   tailFin.position.set(0, 1.98, -4.05);
   craftGroup.add(tailFin);
+
+  const tailStrobe = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.14, 8, 6)), strobeMat);
+  tailStrobe.position.set(0, 2.58, -4.05);
+  craftGroup.add(tailStrobe);
 
   // 6) Mât & Rotor principal quadri-pale
   const mast = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.16, 0.2, 0.55, 8)), skidMat);
@@ -350,8 +392,11 @@ export function buildHelicopterMesh(): AircraftMeshHandle {
 }
 
 /**
- * Construit le décor 3D complet de l'Aérodrome Candy Wing (raccordement routier, piste 18/36,
- * balisage lumineux, héliport lumineux « H », tour de contrôle radar, hangar & manche à air).
+ * Construit le décor 3D complet du Grand Aérodrome Candy Wing :
+ * - 2 Pistes parallèles 18R/36L et 18L/36R avec balisage et seuils
+ * - 3 Héliports lumineux (H1 VIP, H2 Secours Alpin, H3 Patrouille IA)
+ * - 2 Hangars, Terminal Panoramique, Tour de contrôle avec radar rotatif, manche à air
+ * - Flotte de 4 appareils pilotables + 2 avions/hélicos IA autonomes.
  */
 export function buildAirportWorld(): AirportWorldSystem {
   const group = new THREE.Group();
@@ -379,14 +424,13 @@ export function buildAirportWorld(): AirportWorldSystem {
   const concreteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8, flatShading: true }),
   );
-  const whitePaintMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }),
-  );
-  const yellowPaintMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }),
-  );
+  const whitePaintMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+  const yellowPaintMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }));
   const cyanGlowMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.5 }),
+  );
+  const greenGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 1.4 }),
   );
   const amberGlowMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.5 }),
@@ -400,6 +444,12 @@ export function buildAirportWorld(): AirportWorldSystem {
   const trimMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.45, flatShading: true }),
   );
+  const blueTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45, flatShading: true }),
+  );
+  const terminalMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.42, flatShading: true }),
+  );
   const glassMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.16, metalness: 0.55 }),
   );
@@ -407,19 +457,19 @@ export function buildAirportWorld(): AirportWorldSystem {
     new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.4 }),
   );
 
-  // 1) Socle pelouse Aérodrome + bordure est (top exactement à y = 0.0)
-  const turfW = AIRPORT_BOUNDS.maxX - AIRPORT_BOUNDS.minX + 8;
-  const turfD = AIRPORT_BOUNDS.maxZ - AIRPORT_BOUNDS.minZ + 6;
+  // 1) Socle pelouse Aérodrome élargi (top exactement à y = 0.0)
+  const turfW = AIRPORT_BOUNDS.maxX - AIRPORT_BOUNDS.minX + 12;
+  const turfD = AIRPORT_BOUNDS.maxZ - AIRPORT_BOUNDS.minZ + 10;
   const turf = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(turfW, 0.2, turfD)), turfMat);
   turf.position.set(
-    (AIRPORT_BOUNDS.minX + AIRPORT_BOUNDS.maxX) * 0.5 + 2,
+    (AIRPORT_BOUNDS.minX + AIRPORT_BOUNDS.maxX) * 0.5 + 3,
     -0.1,
     (AIRPORT_BOUNDS.minZ + AIRPORT_BOUNDS.maxZ) * 0.5,
   );
   turf.receiveShadow = true;
   group.add(turf);
 
-  // 2) Voie de raccordement Est depuis Boulevard Sud (z = 100, top à y = 0.035)
+  // 2) Voie de raccordement Est depuis Boulevard Sud (z = 100)
   const connW = AIRPORT_CONNECTOR_ZONE.maxX - AIRPORT_CONNECTOR_ZONE.minX;
   const connD = AIRPORT_CONNECTOR_ZONE.maxZ - AIRPORT_CONNECTOR_ZONE.minZ;
   const connRoad = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(connW, 0.07, connD)), asphaltMat);
@@ -438,96 +488,97 @@ export function buildAirportWorld(): AirportWorldSystem {
     group.add(dash);
   }
 
-  // 3) Tarmac / Aire de stationnement (Apron, top à y = 0.04) + voie de liaison sud vers le seuil piste
-  const apronW = APRON_RECT.maxX - APRON_RECT.minX;
-  const apronD = APRON_RECT.maxZ - APRON_RECT.minZ;
-  const apron = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(apronW, 0.08, apronD)), concreteMat);
-  apron.position.set(
-    (APRON_RECT.minX + APRON_RECT.maxX) * 0.5,
-    0.0,
-    (APRON_RECT.minZ + APRON_RECT.maxZ) * 0.5,
-  );
-  apron.receiveShadow = true;
-  group.add(apron);
+  // 3) Grand Tarmac Ouest & Tarmac Central + Taxiways Nord/Sud reliant les 2 pistes
+  for (const rect of [APRON_RECT, APRON_CENTRAL_RECT]) {
+    const rw = rect.maxX - rect.minX;
+    const rd = rect.maxZ - rect.minZ;
+    const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rw, 0.08, rd)), concreteMat);
+    slab.position.set((rect.minX + rect.maxX) * 0.5, 0.0, (rect.minZ + rect.maxZ) * 0.5);
+    slab.receiveShadow = true;
+    group.add(slab);
+  }
 
-  const southTaxiway = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(14.0, 0.08, 44.0)), concreteMat);
-  southTaxiway.position.set(109.0, 0.0, 154.0);
-  southTaxiway.receiveShadow = true;
-  group.add(southTaxiway);
+  for (const tz of [52, 171]) {
+    const crossTaxi = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(80, 0.08, 12)), concreteMat);
+    crossTaxi.position.set(144, 0.0, tz);
+    crossTaxi.receiveShadow = true;
+    group.add(crossTaxi);
+  }
 
-  // 4) Grande Piste d'atterrissage & de décollage 18/36 (top à y = 0.055)
-  const runway = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(RUNWAY_RECT.width, 0.11, RUNWAY_RECT.length)),
-    asphaltMat,
-  );
-  runway.position.set(RUNWAY_RECT.centerX, 0.0, RUNWAY_RECT.centerZ);
-  runway.receiveShadow = true;
-  group.add(runway);
+  // Helper pour construire une piste complète avec piano keys, axe central et feux
+  const addRunwayGeometry = (rw: typeof RUNWAY_RECT) => {
+    const mesh = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(rw.width, 0.11, rw.length)), asphaltMat);
+    mesh.position.set(rw.centerX, 0.0, rw.centerZ);
+    mesh.receiveShadow = true;
+    group.add(mesh);
 
-  // Marquages blancs de seuil (piano keys) aux deux extrémités
-  const pianoGeo = trackGeo(new THREE.BoxGeometry(1.2, 0.02, 6.2));
-  for (const endZ of [RUNWAY_RECT.minZ + 4.5, RUNWAY_RECT.maxZ - 4.5]) {
-    for (let px = -5.6; px <= 5.6; px += 2.8) {
-      const key = new THREE.Mesh(pianoGeo, whitePaintMat);
-      key.position.set(RUNWAY_RECT.centerX + px, 0.066, endZ);
-      group.add(key);
+    const pianoGeo = trackGeo(new THREE.BoxGeometry(1.2, 0.02, 6.2));
+    for (const endZ of [rw.minZ + 4.5, rw.maxZ - 4.5]) {
+      for (let px = -5.6; px <= 5.6; px += 2.8) {
+        const key = new THREE.Mesh(pianoGeo, whitePaintMat);
+        key.position.set(rw.centerX + px, 0.066, endZ);
+        group.add(key);
+      }
     }
-  }
 
-  // Ligne médiane discontinue blanche sur toute la piste
-  const centerDashGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.02, 4.6));
-  for (let rz = RUNWAY_RECT.minZ + 11; rz <= RUNWAY_RECT.maxZ - 11; rz += 8.4) {
-    const cd = new THREE.Mesh(centerDashGeo, whitePaintMat);
-    cd.position.set(RUNWAY_RECT.centerX, 0.066, rz);
-    group.add(cd);
-  }
-
-  // Balisage lumineux le long de la piste + feux de seuil
-  const lightPoleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 0.36, 6));
-  const bulbGeo = trackGeo(new THREE.SphereGeometry(0.16, 8, 6));
-  for (let rz = RUNWAY_RECT.minZ; rz <= RUNWAY_RECT.maxZ; rz += 12.6) {
-    const isEnd = rz <= RUNWAY_RECT.minZ + 1 || rz >= RUNWAY_RECT.maxZ - 1;
-    const mat = isEnd ? redGlowMat : amberGlowMat;
-    for (const sideX of [RUNWAY_RECT.minX - 0.55, RUNWAY_RECT.maxX + 0.55]) {
-      const pole = new THREE.Mesh(lightPoleGeo, fenceMat);
-      pole.position.set(sideX, 0.18, rz);
-      group.add(pole);
-      const bulb = new THREE.Mesh(bulbGeo, mat);
-      bulb.position.set(sideX, 0.4, rz);
-      group.add(bulb);
+    const centerDashGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.02, 4.6));
+    for (let rz = rw.minZ + 11; rz <= rw.maxZ - 11; rz += 8.4) {
+      const cd = new THREE.Mesh(centerDashGeo, whitePaintMat);
+      cd.position.set(rw.centerX, 0.066, rz);
+      group.add(cd);
     }
-  }
 
-  // 5) Héliport « H » lumineux (top à y = 0.07)
-  const padDisc = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(HELIPAD_SPOT.radius, HELIPAD_SPOT.radius + 0.35, 0.12, 24)),
-    concreteMat,
-  );
-  padDisc.position.set(HELIPAD_SPOT.x, 0.01, HELIPAD_SPOT.z);
-  padDisc.receiveShadow = true;
-  group.add(padDisc);
+    const lightPoleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 0.36, 6));
+    const bulbGeo = trackGeo(new THREE.SphereGeometry(0.16, 8, 6));
+    for (let rz = rw.minZ; rz <= rw.maxZ; rz += 15.0) {
+      const isEnd = rz <= rw.minZ + 1 || rz >= rw.maxZ - 1;
+      const mat = isEnd ? redGlowMat : amberGlowMat;
+      for (const sideX of [rw.minX - 0.55, rw.maxX + 0.55]) {
+        const pole = new THREE.Mesh(lightPoleGeo, fenceMat);
+        pole.position.set(sideX, 0.18, rz);
+        group.add(pole);
+        const bulb = new THREE.Mesh(bulbGeo, mat);
+        bulb.position.set(sideX, 0.4, rz);
+        group.add(bulb);
+      }
+    }
+  };
 
-  const heliRing = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(HELIPAD_SPOT.radius - 0.4, 0.12, 8, 32)),
-    cyanGlowMat,
-  );
-  heliRing.rotation.x = Math.PI / 2;
-  heliRing.position.set(HELIPAD_SPOT.x, 0.085, HELIPAD_SPOT.z);
-  group.add(heliRing);
+  addRunwayGeometry(RUNWAY_RECT);
+  addRunwayGeometry(RUNWAY_EAST_RECT);
 
-  // Lettre H au centre de l'héliport
+  // 4) 3 Héliports « H » lumineux (H1 VIP, H2 Secours Alpin, H3 Trafic IA)
   const hSideGeo = trackGeo(new THREE.BoxGeometry(0.75, 0.03, 4.8));
   const hBarGeo = trackGeo(new THREE.BoxGeometry(3.2, 0.03, 0.75));
-  for (const hx of [-1.5, 1.5]) {
-    const hs = new THREE.Mesh(hSideGeo, yellowPaintMat);
-    hs.position.set(HELIPAD_SPOT.x + hx, 0.086, HELIPAD_SPOT.z);
-    group.add(hs);
-  }
-  const hb = new THREE.Mesh(hBarGeo, yellowPaintMat);
-  hb.position.set(HELIPAD_SPOT.x, 0.086, HELIPAD_SPOT.z);
-  group.add(hb);
+  for (const hp of ALL_HELIPADS) {
+    const padDisc = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(hp.radius, hp.radius + 0.35, 0.12, 24)),
+      concreteMat,
+    );
+    padDisc.position.set(hp.x, 0.01, hp.z);
+    padDisc.receiveShadow = true;
+    group.add(padDisc);
 
-  // 6) Tour de contrôle + Radar rotatif
+    const ringMat = hp.id === 'H1' ? cyanGlowMat : hp.id === 'H2' ? greenGlowMat : amberGlowMat;
+    const heliRing = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(hp.radius - 0.4, 0.12, 8, 32)),
+      ringMat,
+    );
+    heliRing.rotation.x = Math.PI / 2;
+    heliRing.position.set(hp.x, 0.085, hp.z);
+    group.add(heliRing);
+
+    for (const hx of [-1.5, 1.5]) {
+      const hs = new THREE.Mesh(hSideGeo, yellowPaintMat);
+      hs.position.set(hp.x + hx, 0.086, hp.z);
+      group.add(hs);
+    }
+    const hb = new THREE.Mesh(hBarGeo, yellowPaintMat);
+    hb.position.set(hp.x, 0.086, hp.z);
+    group.add(hb);
+  }
+
+  // 5) Tour de contrôle + Radar rotatif
   const towerGroup = new THREE.Group();
   towerGroup.position.set(CONTROL_TOWER.x, 0, CONTROL_TOWER.z);
   const towerBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.6, 1.4, 5.6)), concreteMat);
@@ -567,42 +618,93 @@ export function buildAirportWorld(): AirportWorldSystem {
   towerGroup.add(radarGroup);
   group.add(towerGroup);
 
-  // 7) Hangar Candy Wing
-  const hangarGroup = new THREE.Group();
-  hangarGroup.position.set(HANGAR_BUILDING.x, 0, HANGAR_BUILDING.z);
-  const hangarBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(HANGAR_BUILDING.halfW * 2, 5.6, HANGAR_BUILDING.halfD * 2)),
-    wallMat,
-  );
-  hangarBody.position.y = 2.8;
-  hangarBody.castShadow = true;
-  hangarGroup.add(hangarBody);
+  // 6) Hangars 1 & 2 avec toits enneigés
+  const buildHangar = (spec: typeof HANGAR_BUILDING, roofMat: THREE.Material) => {
+    const hg = new THREE.Group();
+    hg.position.set(spec.x, 0, spec.z);
+    const body = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(spec.halfW * 2, 5.6, spec.halfD * 2)),
+      wallMat,
+    );
+    body.position.y = 2.8;
+    body.castShadow = true;
+    hg.add(body);
 
-  const hangarRoof = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(HANGAR_BUILDING.halfW + 0.35, HANGAR_BUILDING.halfW + 0.35, HANGAR_BUILDING.halfD * 2 + 0.5, 10, 1, false, 0, Math.PI)),
-    trimMat,
-  );
-  hangarRoof.rotation.z = Math.PI / 2;
-  hangarRoof.rotation.y = Math.PI / 2;
-  hangarRoof.position.y = 5.5;
-  hangarGroup.add(hangarRoof);
+    const roof = new THREE.Mesh(
+      trackGeo(
+        new THREE.CylinderGeometry(
+          spec.halfW + 0.35,
+          spec.halfW + 0.35,
+          spec.halfD * 2 + 0.5,
+          10,
+          1,
+          false,
+          0,
+          Math.PI,
+        ),
+      ),
+      roofMat,
+    );
+    roof.rotation.z = Math.PI / 2;
+    roof.rotation.y = Math.PI / 2;
+    roof.position.y = 5.5;
+    hg.add(roof);
 
-  const hangarRoofSnow = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(HANGAR_BUILDING.halfW + 0.52, HANGAR_BUILDING.halfW + 0.52, HANGAR_BUILDING.halfD * 2 + 0.65, 10, 1, false, Math.PI * 0.14, Math.PI * 0.72)),
-    snowMat,
-  );
-  hangarRoofSnow.rotation.z = Math.PI / 2;
-  hangarRoofSnow.rotation.y = Math.PI / 2;
-  hangarRoofSnow.position.y = 5.55;
-  hangarGroup.add(hangarRoofSnow);
+    const roofSnow = new THREE.Mesh(
+      trackGeo(
+        new THREE.CylinderGeometry(
+          spec.halfW + 0.52,
+          spec.halfW + 0.52,
+          spec.halfD * 2 + 0.65,
+          10,
+          1,
+          false,
+          Math.PI * 0.14,
+          Math.PI * 0.72,
+        ),
+      ),
+      snowMat,
+    );
+    roofSnow.rotation.z = Math.PI / 2;
+    roofSnow.rotation.y = Math.PI / 2;
+    roofSnow.position.y = 5.55;
+    hg.add(roofSnow);
 
-  const hangarDoor = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(9.6, 4.2, 0.25)),
+    const door = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spec.halfW * 1.25, 4.2, 0.25)), glassMat);
+    door.position.set(0, 2.1, spec.halfD + 0.08);
+    hg.add(door);
+    group.add(hg);
+  };
+
+  buildHangar(HANGAR_BUILDING, trimMat);
+  buildHangar(HANGAR_EAST_BUILDING, blueTrimMat);
+
+  // 7) Terminal Panoramique Candy Wing (entre les deux pistes)
+  const termGroup = new THREE.Group();
+  termGroup.position.set(TERMINAL_BUILDING.x, 0, TERMINAL_BUILDING.z);
+  const termBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TERMINAL_BUILDING.halfW * 2, 5.4, TERMINAL_BUILDING.halfD * 2)),
+    terminalMat,
+  );
+  termBody.position.y = 2.7;
+  termBody.castShadow = true;
+  termGroup.add(termBody);
+  const termGlass = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TERMINAL_BUILDING.halfW * 2 + 0.25, 2.4, TERMINAL_BUILDING.halfD * 1.7)),
     glassMat,
   );
-  hangarDoor.position.set(0, 2.1, HANGAR_BUILDING.halfD + 0.08);
-  hangarGroup.add(hangarDoor);
-  group.add(hangarGroup);
+  termGlass.position.y = 3.2;
+  termGroup.add(termGlass);
+  const termRoof = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(TERMINAL_BUILDING.halfW * 2 + 1.2, 0.45, TERMINAL_BUILDING.halfD * 2 + 1.2)),
+    snowMat,
+  );
+  termRoof.position.y = 5.62;
+  termGroup.add(termRoof);
+  const termSign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.0, 0.65, 6.2)), amberGlowMat);
+  termSign.position.set(-TERMINAL_BUILDING.halfW - 0.1, 4.9, 0);
+  termGroup.add(termSign);
+  group.add(termGroup);
 
   // 8) Manche à air animée près du taxiway
   const windsockPole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 4.4, 6)), fenceMat);
@@ -616,40 +718,54 @@ export function buildAirportWorld(): AirportWorldSystem {
   windsockGroup.add(sock1);
   group.add(windsockGroup);
 
-  // 9) Clôtures légères de sécurité périmétriques
+  // 9) Clôtures légères de sécurité périmétriques (élargies)
   const postGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1.2, 6));
-  const railGeoEW = trackGeo(new THREE.BoxGeometry(62, 0.1, 0.1));
-  for (const fz of [44.3, 185.7]) {
+  const railW = AIRPORT_BOUNDS.maxX - AIRPORT_BOUNDS.minX - 2;
+  const railGeoEW = trackGeo(new THREE.BoxGeometry(railW, 0.1, 0.1));
+  for (const fz of [AIRPORT_BOUNDS.minZ + 0.4, AIRPORT_BOUNDS.maxZ - 0.4]) {
     const rail = new THREE.Mesh(railGeoEW, fenceMat);
-    rail.position.set(116, 0.9, fz);
+    rail.position.set((AIRPORT_BOUNDS.minX + AIRPORT_BOUNDS.maxX) * 0.5, 0.9, fz);
     group.add(rail);
-    for (let fx = 86; fx <= 146; fx += 12) {
+    for (let fx = AIRPORT_BOUNDS.minX + 2; fx <= AIRPORT_BOUNDS.maxX - 2; fx += 16) {
       const post = new THREE.Mesh(postGeo, fenceMat);
       post.position.set(fx, 0.6, fz);
       group.add(post);
     }
   }
 
-  // Aéronefs pilotables (gérés en position/orientation par CasinoEngine)
-  const planeMesh = buildAirplaneMesh();
-  const heliMesh = buildHelicopterMesh();
-  group.add(planeMesh.root);
-  group.add(heliMesh.root);
+  // 10) Flotte pilotable (4 appareils) + 2 aéronefs IA autonomes
+  const controllableMeshes: Record<string, AircraftMeshHandle> = {};
+  for (const slot of CONTROLLABLE_AIRCRAFT_SLOTS) {
+    const handle =
+      slot.kind === 'plane'
+        ? buildAirplaneMesh(slot.livery)
+        : buildHelicopterMesh(slot.livery);
+    controllableMeshes[slot.id] = handle;
+    group.add(handle.root);
+  }
+
+  const aiMeshes: Record<string, AircraftMeshHandle> = {
+    'ai-plane-cargo': buildAirplaneMesh('ai-cargo'),
+    'ai-heli-patrol': buildHelicopterMesh('ai-patrol'),
+  };
+  group.add(aiMeshes['ai-plane-cargo'].root);
+  group.add(aiMeshes['ai-heli-patrol'].root);
 
   return {
     group,
-    planeMesh,
-    heliMesh,
+    controllableMeshes,
+    aiMeshes,
     update(elapsed: number) {
       radarGroup.rotation.y = elapsed * 1.45;
       windsockGroup.rotation.y = Math.sin(elapsed * 1.8) * 0.25 + 0.35;
       windsockGroup.rotation.z = Math.sin(elapsed * 4.2) * 0.08;
       const pulse = 1.0 + Math.sin(elapsed * 4.0) * 0.45;
       cyanGlowMat.emissiveIntensity = pulse;
+      greenGlowMat.emissiveIntensity = 0.95 + Math.cos(elapsed * 3.8) * 0.4;
     },
     dispose() {
-      planeMesh.dispose();
-      heliMesh.dispose();
+      Object.values(controllableMeshes).forEach((m) => m.dispose());
+      Object.values(aiMeshes).forEach((m) => m.dispose());
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

@@ -1,7 +1,9 @@
 import {
   AIRPORT_OBSTACLES,
   AIRPORT_WALKABLE_ZONES,
+  ALL_HELIPADS,
   HELIPAD_SPOT,
+  RUNWAY_EAST_RECT,
   RUNWAY_RECT,
   isInAirportRegion,
 } from './airportLayout';
@@ -299,8 +301,21 @@ export function getRoomLabelAt(pos: Vec2XZ): string {
       if (pos.x >= RUNWAY_RECT.minX && pos.x <= RUNWAY_RECT.maxX && pos.z >= RUNWAY_RECT.minZ && pos.z <= RUNWAY_RECT.maxZ) {
         return 'Piste de Décollage · 18/36';
       }
+      if (
+        pos.x >= RUNWAY_EAST_RECT.minX &&
+        pos.x <= RUNWAY_EAST_RECT.maxX &&
+        pos.z >= RUNWAY_EAST_RECT.minZ &&
+        pos.z <= RUNWAY_EAST_RECT.maxZ
+      ) {
+        return 'Piste Est · 18L/36R';
+      }
       if (Math.hypot(pos.x - HELIPAD_SPOT.x, pos.z - HELIPAD_SPOT.z) <= HELIPAD_SPOT.radius + 1.2) {
         return 'Héliport Candy Wing';
+      }
+      for (const hp of ALL_HELIPADS) {
+        if (Math.hypot(pos.x - hp.x, pos.z - hp.z) <= hp.radius + 1.2) {
+          return `Héliport ${hp.label}`;
+        }
       }
       if (pos.x < 85) return "Route de l'Aérodrome";
       return 'Aérodrome Candy Wing';

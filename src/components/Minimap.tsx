@@ -1,11 +1,15 @@
 import React, { useMemo } from 'react';
 import {
   AIRPORT_CONNECTOR_ZONE,
+  ALL_HELIPADS,
+  APRON_CENTRAL_RECT,
   APRON_RECT,
   CONTROL_TOWER,
   HANGAR_BUILDING,
-  HELIPAD_SPOT,
+  HANGAR_EAST_BUILDING,
+  RUNWAY_EAST_RECT,
   RUNWAY_RECT,
+  TERMINAL_BUILDING,
   isInAirportRegion,
 } from '../game/airportLayout';
 import {
@@ -218,6 +222,20 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
       ),
     [],
   );
+  const airportRunwayEast = useMemo(
+    () =>
+      boundsToMinimapRect(
+        RUNWAY_EAST_RECT.minX,
+        RUNWAY_EAST_RECT.minZ,
+        RUNWAY_EAST_RECT.maxX,
+        RUNWAY_EAST_RECT.maxZ,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
   const airportApron = useMemo(
     () =>
       boundsToMinimapRect(
@@ -225,6 +243,20 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         APRON_RECT.minZ,
         APRON_RECT.maxX,
         APRON_RECT.maxZ,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportCentralApron = useMemo(
+    () =>
+      boundsToMinimapRect(
+        APRON_CENTRAL_RECT.minX,
+        APRON_CENTRAL_RECT.minZ,
+        APRON_CENTRAL_RECT.maxX,
+        APRON_CENTRAL_RECT.maxZ,
         AIRPORT_MAP_BOUNDS,
         MAP_WIDTH,
         MAP_HEIGHT,
@@ -260,8 +292,39 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
       ),
     [],
   );
+  const airportHangarEast = useMemo(
+    () =>
+      boundsToMinimapRect(
+        HANGAR_EAST_BUILDING.x - HANGAR_EAST_BUILDING.halfW,
+        HANGAR_EAST_BUILDING.z - HANGAR_EAST_BUILDING.halfD,
+        HANGAR_EAST_BUILDING.x + HANGAR_EAST_BUILDING.halfW,
+        HANGAR_EAST_BUILDING.z + HANGAR_EAST_BUILDING.halfD,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const airportTerminal = useMemo(
+    () =>
+      boundsToMinimapRect(
+        TERMINAL_BUILDING.x - TERMINAL_BUILDING.halfW,
+        TERMINAL_BUILDING.z - TERMINAL_BUILDING.halfD,
+        TERMINAL_BUILDING.x + TERMINAL_BUILDING.halfW,
+        TERMINAL_BUILDING.z + TERMINAL_BUILDING.halfD,
+        AIRPORT_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
   const airportTowerPt = useMemo(() => airportProject(CONTROL_TOWER.x, CONTROL_TOWER.z), []);
-  const airportHelipadPt = useMemo(() => airportProject(HELIPAD_SPOT.x, HELIPAD_SPOT.z), []);
+  const airportHelipadPts = useMemo(
+    () => ALL_HELIPADS.map((hp) => ({ id: hp.id, pt: airportProject(hp.x, hp.z) })),
+    [],
+  );
 
   const skiProject = (x: number, z: number) =>
     boundsToWorldToMinimap(x, z, SKI_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
@@ -432,6 +495,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
           <>
             <rect x={airportConnector.x} y={airportConnector.y} width={airportConnector.w} height={airportConnector.h} fill="#262c3d" />
             <rect x={airportApron.x} y={airportApron.y} width={airportApron.w} height={airportApron.h} rx={2} fill="#334155" />
+            <rect x={airportCentralApron.x} y={airportCentralApron.y} width={airportCentralApron.w} height={airportCentralApron.h} rx={2} fill="#334155" />
             <rect x={airportRunway.x} y={airportRunway.y} width={airportRunway.w} height={airportRunway.h} rx={2} fill="#1e293b" stroke="#f8fafc" strokeOpacity={0.45} strokeWidth={0.9} />
             <line
               x1={airportRunway.x + airportRunway.w * 0.5}
@@ -442,23 +506,39 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
               strokeWidth={1}
               strokeDasharray="4 4"
             />
-            <circle cx={airportHelipadPt.x} cy={airportHelipadPt.y} r={8.5} fill="#1e293b" stroke="#38bdf8" strokeWidth={1.1} />
-            <text x={airportHelipadPt.x} y={airportHelipadPt.y + 3} textAnchor="middle" fontSize="8.5" fontWeight="bold" fill="#facc15">
-              H
-            </text>
-            <rect x={airportHangar.x} y={airportHangar.y} width={airportHangar.w} height={airportHangar.h} rx={1.5} fill="#9f1239" stroke="#f8fafc" strokeWidth={0.8} />
-            <circle cx={airportTowerPt.x} cy={airportTowerPt.y} r={4.2} fill="#f59e0b" stroke="#0f172a" strokeWidth={0.9} />
-            {snapshot.aircraft?.map((ac) => {
+            <rect x={airportRunwayEast.x} y={airportRunwayEast.y} width={airportRunwayEast.w} height={airportRunwayEast.h} rx={2} fill="#1e293b" stroke="#f8fafc" strokeOpacity={0.45} strokeWidth={0.9} />
+            <line
+              x1={airportRunwayEast.x + airportRunwayEast.w * 0.5}
+              y1={airportRunwayEast.y + 4}
+              x2={airportRunwayEast.x + airportRunwayEast.w * 0.5}
+              y2={airportRunwayEast.y + airportRunwayEast.h - 4}
+              stroke="#f8fafc"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+            />
+            {airportHelipadPts.map((hp) => (
+              <g key={hp.id}>
+                <circle cx={hp.pt.x} cy={hp.pt.y} r={5.4} fill="#1e293b" stroke={hp.id === 'H3' ? '#f59e0b' : '#38bdf8'} strokeWidth={0.9} />
+                <text x={hp.pt.x} y={hp.pt.y + 2.5} textAnchor="middle" fontSize="6.5" fontWeight="bold" fill="#facc15">
+                  H
+                </text>
+              </g>
+            ))}
+            <rect x={airportHangar.x} y={airportHangar.y} width={airportHangar.w} height={airportHangar.h} rx={1.5} fill="#9f1239" stroke="#f8fafc" strokeWidth={0.7} />
+            <rect x={airportHangarEast.x} y={airportHangarEast.y} width={airportHangarEast.w} height={airportHangarEast.h} rx={1.5} fill="#0369a1" stroke="#f8fafc" strokeWidth={0.7} />
+            <rect x={airportTerminal.x} y={airportTerminal.y} width={airportTerminal.w} height={airportTerminal.h} rx={1.5} fill="#312e81" stroke="#fde047" strokeWidth={0.8} />
+            <circle cx={airportTowerPt.x} cy={airportTowerPt.y} r={3.6} fill="#f59e0b" stroke="#0f172a" strokeWidth={0.9} />
+            {snapshot.aircraft?.map((ac, idx) => {
               const pt = airportProject(ac.x, ac.z);
               return (
                 <circle
-                  key={ac.kind}
+                  key={ac.id ?? `${ac.kind}-${idx}`}
                   cx={pt.x}
                   cy={pt.y}
-                  r={3.2}
-                  fill={ac.kind === 'plane' ? '#f43f5e' : '#38bdf8'}
+                  r={ac.isAi ? 2.8 : 3.2}
+                  fill={ac.isAi ? '#fbbf24' : ac.kind === 'plane' ? '#f43f5e' : '#38bdf8'}
                   stroke="#f8fafc"
-                  strokeWidth={0.9}
+                  strokeWidth={0.8}
                 />
               );
             })}

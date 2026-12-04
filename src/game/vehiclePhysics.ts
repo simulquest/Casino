@@ -242,11 +242,11 @@ export interface AircraftInput {
 }
 
 export const AIRSPACE_BOUNDS = {
-  minX: -165,
-  maxX: 162,
-  minZ: -74,
-  maxZ: 205,
-  maxY: 85,
+  minX: -345,
+  maxX: 226,
+  minZ: -210,
+  maxZ: 218,
+  maxY: 96,
 };
 
 export function createAircraftState(
@@ -255,9 +255,15 @@ export function createAircraftState(
   y: number,
   z: number,
   yaw: number,
+  customConfig?: Partial<AircraftConfig>,
 ): AircraftState {
+  const base = AIRCRAFT_CONFIGS[kind];
   return {
-    config: AIRCRAFT_CONFIGS[kind],
+    config: {
+      ...base,
+      ...customConfig,
+      kind,
+    },
     x,
     y,
     z,

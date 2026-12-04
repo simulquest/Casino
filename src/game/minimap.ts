@@ -15,7 +15,7 @@ export interface MinimapSnapshot {
   cityCars?: Array<{ x: number; z: number }>;
   trainPos?: { x: number; z: number } | null;
   playerCarPos?: { x: number; z: number } | null;
-  aircraft?: Array<{ kind: 'plane' | 'helicopter'; x: number; z: number }>;
+  aircraft?: Array<{ id?: string; kind: 'plane' | 'helicopter'; x: number; z: number; isAi?: boolean }>;
   isFlying?: boolean;
   nearestBoothId: string | null;
   racers?: Array<{ x: number; z: number }>;
@@ -39,7 +39,7 @@ export interface MapBounds {
 /** Bornes d'affichage de l'étage Mezzanine, Circuit, Aérodrome et Domaine Ski. */
 export const MEZZANINE_MAP_BOUNDS = { minX: 38, maxX: 90, minZ: -64, maxZ: 6 };
 export const CIRCUIT_MAP_BOUNDS = { minX: -52, maxX: 52, minZ: 123, maxZ: 188 };
-export const AIRPORT_MAP_BOUNDS = { minX: 70, maxX: 150, minZ: 42, maxZ: 188 };
+export const AIRPORT_MAP_BOUNDS = { minX: 70, maxX: 218, minZ: 26, maxZ: 206 };
 export const SKI_MAP_BOUNDS = { minX: -356, maxX: -140, minZ: -214, maxZ: 152 };
 
 /** Projette des coordonnées monde selon des bornes arbitraires (étage, circuit...). */

@@ -257,7 +257,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     Aérodrome Candy Wing
                   </div>
                   <div className="text-[11px] text-teal-200/75 truncate">
-                    Piste de décollage, Avion & Hélicoptère pilotables
+                    2 pistes, 2 Avions, 2 Hélicos & trafic aérien IA
                   </div>
                 </div>
                 <button
