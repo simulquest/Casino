@@ -88,7 +88,7 @@ test('player can walk cleanly out of Salon Emeraude doorway onto Candy City plaz
 
 test('city cars drive smoothly across intersections and brake for player ahead', () => {
   const cars = createInitialCars();
-  assert.equal(cars.length, 18);
+  assert.equal(cars.length, 21);
 
   const initialX = cars[0].x;
   const initialZ = cars[0].z;

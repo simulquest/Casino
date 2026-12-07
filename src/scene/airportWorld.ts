@@ -13,6 +13,7 @@ import {
   RUNWAY_RECT,
   TERMINAL_BUILDING,
 } from '../game/airportLayout';
+import { createInitialAiAircrafts } from '../game/aiFlight';
 
 export interface AircraftLiveryPalette {
   fuselage: number;
@@ -740,6 +741,8 @@ export function buildAirportWorld(): AirportWorldSystem {
       slot.kind === 'plane'
         ? buildAirplaneMesh(slot.livery)
         : buildHelicopterMesh(slot.livery);
+    handle.root.position.set(slot.x, 0, slot.z);
+    handle.root.rotation.y = slot.yaw;
     controllableMeshes[slot.id] = handle;
     group.add(handle.root);
   }
@@ -748,6 +751,15 @@ export function buildAirportWorld(): AirportWorldSystem {
     'ai-plane-cargo': buildAirplaneMesh('ai-cargo'),
     'ai-heli-patrol': buildHelicopterMesh('ai-patrol'),
   };
+  for (const ai of createInitialAiAircrafts()) {
+    const m = aiMeshes[ai.id];
+    if (m) {
+      m.root.position.set(ai.x, 0, ai.z);
+      m.root.rotation.y = ai.yaw;
+      m.craftGroup.position.y = Math.max(0, ai.y);
+      m.craftGroup.rotation.set(ai.pitch, 0, ai.roll);
+    }
+  }
   group.add(aiMeshes['ai-plane-cargo'].root);
   group.add(aiMeshes['ai-heli-patrol'].root);
 

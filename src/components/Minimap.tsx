@@ -26,6 +26,7 @@ import {
   MEZZANINE_MAP_BOUNDS,
   AIRPORT_MAP_BOUNDS,
   CIRCUIT_MAP_BOUNDS,
+  MOTO_PARK_MAP_BOUNDS,
   SKI_MAP_BOUNDS,
   MinimapSnapshot,
   boundsToMinimapRect,
@@ -34,6 +35,15 @@ import {
   getMinimapRects,
   worldToMinimap,
 } from '../game/minimap';
+import {
+  MOTO_PARK_BOUNDS,
+  MOTO_PARK_CONNECTOR_ZONE,
+  MOTO_PARK_RAMPS,
+  MOTO_PARK_RINGS,
+  MOTO_WEST_ROLLERS,
+  MOTO_WHOOPS_LANE,
+  isInMotoParkRegion,
+} from '../game/motoPark';
 import { TRAIN_STATIONS, TRAIN_WAYPOINTS } from '../game/trainSystem';
 import {
   SKI_CONNECTOR_ZONE,
@@ -57,15 +67,16 @@ const MAP_HEIGHT = 172;
 const MAP_PAD = 8;
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
-  const mode: 'ski' | 'airport' | 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
+  const mode: 'ski' | 'moto-park' | 'airport' | 'circuit' | 'mezzanine' | 'city' | 'palace' = (() => {
     if (isInSkiRegion(snapshot.playerX, snapshot.playerZ)) return 'ski';
+    if (isInMotoParkRegion(snapshot.playerX, snapshot.playerZ)) return 'moto-park';
     if (isInAirportRegion(snapshot.playerX, snapshot.playerZ)) return 'airport';
     if (isInCircuitRegion(snapshot.playerX, snapshot.playerZ)) return 'circuit';
     if (snapshot.playerX > 39.4 && snapshot.playerZ <= 37) return 'mezzanine';
     if (isOutdoorCityCoord(snapshot.playerX, snapshot.playerZ)) return 'city';
     return 'palace';
   })();
-  const isOutdoors = mode === 'city' || mode === 'circuit' || mode === 'airport' || mode === 'ski';
+  const isOutdoors = mode === 'city' || mode === 'circuit' || mode === 'airport' || mode === 'ski' || mode === 'moto-park';
 
   const rects = useMemo(() => getMinimapRects(MAP_WIDTH, MAP_HEIGHT, MAP_PAD), []);
   const boothPoints = useMemo(
@@ -379,8 +390,68 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
     return { x1: l.x, y1: l.y, x2: r.x, y2: r.y };
   }, []);
 
+  const motoProject = (x: number, z: number) =>
+    boundsToWorldToMinimap(x, z, MOTO_PARK_MAP_BOUNDS, MAP_WIDTH, MAP_HEIGHT, MAP_PAD);
+  const motoArenaRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        MOTO_PARK_BOUNDS.minX,
+        MOTO_PARK_BOUNDS.minZ,
+        MOTO_PARK_BOUNDS.maxX,
+        MOTO_PARK_BOUNDS.maxZ,
+        MOTO_PARK_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const motoConnectorRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        MOTO_PARK_CONNECTOR_ZONE.minX,
+        MOTO_PARK_CONNECTOR_ZONE.minZ,
+        MOTO_PARK_CONNECTOR_ZONE.maxX,
+        MOTO_PARK_CONNECTOR_ZONE.maxZ,
+        MOTO_PARK_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const motoWhoopsRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        MOTO_WHOOPS_LANE.minX,
+        MOTO_WHOOPS_LANE.minZ,
+        MOTO_WHOOPS_LANE.maxX,
+        MOTO_WHOOPS_LANE.maxZ,
+        MOTO_PARK_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+  const motoRollersRect = useMemo(
+    () =>
+      boundsToMinimapRect(
+        MOTO_WEST_ROLLERS.minX,
+        MOTO_WEST_ROLLERS.minZ,
+        MOTO_WEST_ROLLERS.maxX,
+        MOTO_WEST_ROLLERS.maxZ,
+        MOTO_PARK_MAP_BOUNDS,
+        MAP_WIDTH,
+        MAP_HEIGHT,
+        MAP_PAD,
+      ),
+    [],
+  );
+
   const playerPt = (() => {
     if (mode === 'ski') return skiProject(snapshot.playerX, snapshot.playerZ);
+    if (mode === 'moto-park') return motoProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'airport') return airportProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'circuit') return circuitProject(snapshot.playerX, snapshot.playerZ);
     if (mode === 'mezzanine') return mezzProject(snapshot.playerX, snapshot.playerZ);
@@ -394,15 +465,17 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
   const modeLabel =
     mode === 'ski'
       ? 'Mont Bonbon'
-      : mode === 'airport'
-        ? 'Aérodrome'
-        : mode === 'circuit'
-          ? 'Circuit'
-          : mode === 'mezzanine'
-            ? 'Étage'
-            : isOutdoors
-              ? 'Candy City'
-              : '10 Salons';
+      : mode === 'moto-park'
+        ? 'Moto Park'
+        : mode === 'airport'
+          ? 'Aérodrome'
+          : mode === 'circuit'
+            ? 'Circuit'
+            : mode === 'mezzanine'
+              ? 'Étage'
+              : isOutdoors
+                ? 'Candy City'
+                : '10 Salons';
 
   return (
     <button
@@ -431,8 +504,49 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, onOpenMap }) => {
         width={MAP_WIDTH}
         height={MAP_HEIGHT}
         viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-        className={`block rounded-lg ${mode === 'ski' ? 'bg-[#0f243b]' : mode === 'airport' ? 'bg-[#0e202b]' : mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
+        className={`block rounded-lg ${mode === 'ski' ? 'bg-[#0f243b]' : mode === 'moto-park' ? 'bg-[#21110b]' : mode === 'airport' ? 'bg-[#0e202b]' : mode === 'circuit' ? 'bg-[#1a1006]' : mode === 'mezzanine' ? 'bg-[#101828]' : isOutdoors ? 'bg-[#172536]' : 'bg-[#100307]'}`}
       >
+        {mode === 'moto-park' && (
+          <>
+            <rect x={motoConnectorRect.x} y={motoConnectorRect.y} width={motoConnectorRect.w} height={motoConnectorRect.h} fill="#334155" />
+            <rect x={motoArenaRect.x} y={motoArenaRect.y} width={motoArenaRect.w} height={motoArenaRect.h} rx={4} fill="#5c351e" stroke="#fbbf24" strokeOpacity={0.55} strokeWidth={1.1} />
+            <rect x={motoWhoopsRect.x} y={motoWhoopsRect.y} width={motoWhoopsRect.w} height={motoWhoopsRect.h} rx={2} fill="#b45309" stroke="#fde047" strokeWidth={0.7} />
+            <rect x={motoRollersRect.x} y={motoRollersRect.y} width={motoRollersRect.w} height={motoRollersRect.h} rx={2} fill="#b45309" stroke="#fde047" strokeWidth={0.7} />
+            {MOTO_PARK_RAMPS.map((r) => {
+              const rect = boundsToMinimapRect(
+                r.x - r.halfW,
+                Math.min(r.zStart, r.zEnd),
+                r.x + r.halfW,
+                Math.max(r.zStart, r.zEnd),
+                MOTO_PARK_MAP_BOUNDS,
+                MAP_WIDTH,
+                MAP_HEIGHT,
+                MAP_PAD,
+              );
+              return (
+                <rect
+                  key={r.id}
+                  x={rect.x}
+                  y={rect.y}
+                  width={Math.max(3, rect.w)}
+                  height={Math.max(3, rect.h)}
+                  rx={1.5}
+                  fill={`#${r.accentHex.toString(16).padStart(6, '0')}`}
+                  stroke="#fffbeb"
+                  strokeWidth={0.7}
+                />
+              );
+            })}
+            {MOTO_PARK_RINGS.map((ring) => {
+              const rp = motoProject(ring.x, ring.z);
+              return <circle key={ring.id} cx={rp.x} cy={rp.y} r={2.6} fill="none" stroke="#fde047" strokeWidth={1.2} />;
+            })}
+            {snapshot.playerCarPos && (() => {
+              const cp = motoProject(snapshot.playerCarPos.x, snapshot.playerCarPos.z);
+              return <circle cx={cp.x} cy={cp.y} r={3.0} fill="#34d399" stroke="#052e16" strokeWidth={0.8} />;
+            })()}
+          </>
+        )}
         {mode === 'ski' && (
           <>
             <rect x={skiConnectorRect.x} y={skiConnectorRect.y} width={skiConnectorRect.w} height={skiConnectorRect.h} fill="#334155" />

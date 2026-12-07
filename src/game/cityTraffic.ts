@@ -39,7 +39,7 @@ export const ROAD_NODES: RoadNode[] = [
 
 const ROAD_NODE_MAP = new Map<string, RoadNode>(ROAD_NODES.map((n) => [n.id, n]));
 
-export type CarStyle = 'sedan' | 'coupe' | 'taxi' | 'van';
+export type CarStyle = 'sedan' | 'coupe' | 'taxi' | 'van' | 'moto';
 
 export interface CityCarState {
   id: string;
@@ -146,6 +146,10 @@ const CAR_SEEDS: Array<{
   { id: 'car-16', style: 'sedan', colorHex: 0xe2e8f0, from: 'r-sw-east', to: 'r-sw', progress: 0.4, speed: 9.5 },
   { id: 'car-17', style: 'van', colorHex: 0xf59e0b, from: 'r-se', to: 'r-se-end', progress: 0.45, speed: 8.7 },
   { id: 'car-18', style: 'taxi', colorHex: 0xfbbf24, from: 'r-w-mid-n', to: 'r-w-far-n', progress: 0.5, speed: 9.7 },
+  // Motos urbaines
+  { id: 'moto-19', style: 'moto', colorHex: 0xec4899, from: 'r-n1', to: 'r-n2', progress: 0.65, speed: 11.4 },
+  { id: 'moto-20', style: 'moto', colorHex: 0x38bdf8, from: 'r-nw-mid', to: 'r-nw-far', progress: 0.55, speed: 11.2 },
+  { id: 'moto-21', style: 'moto', colorHex: 0xf43f5e, from: 'r-sw-mid', to: 'r-sw-east', progress: 0.45, speed: 11.0 },
 ];
 
 export function createInitialCars(): CityCarState[] {

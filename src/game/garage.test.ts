@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GARAGE_CARS, getGarageCarById, purchaseGarageCar } from './garage';
 
-test('garage catalog contains 5 unique cars with valid prices and driving stats', () => {
-  assert.equal(GARAGE_CARS.length, 5);
+test('garage catalog contains 6 unique vehicles with valid prices and driving stats', () => {
+  assert.equal(GARAGE_CARS.length, 6);
   const ids = new Set<string>();
   for (const car of GARAGE_CARS) {
     assert.ok(!ids.has(car.id));

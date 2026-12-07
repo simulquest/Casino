@@ -100,12 +100,17 @@ export default function App() {
   const [nearGarage, setNearGarage] = useState(false);
   const [drivingState, setDrivingState] = useState<DrivingHudState>({
     isDriving: false,
+    isMoto: false,
     nearParkedCar: false,
+    nearMotoLoaner: false,
     activeCarName: null,
     speedKmh: 0,
     boostCharge: 100,
     boostActive: false,
     isDrifting: false,
+    airborne: false,
+    activeTricks: [],
+    lastStuntText: null,
   });
   const [flyingState, setFlyingState] = useState<FlyingHudState>({
     isFlying: false,
@@ -363,6 +368,11 @@ export default function App() {
     showToast('Monoplace Prêtée au volant ! Rendez-vous à la ligne de départ.');
   }, [showToast]);
 
+  const handleBoardMotoLoaner = useCallback(() => {
+    engineRef.current?.boardMotoLoaner();
+    showToast('Moto Cross Bonbon prête ! Enchaînez bosses, sauts et figures.');
+  }, [showToast]);
+
   const handleRoomChange = useCallback((roomLabel: string) => {
     setCurrentRoom(roomLabel);
     if (roomLabel.startsWith('Salon')) {
@@ -457,6 +467,16 @@ export default function App() {
           setShopPanel(shop);
           setOverlayPanel('shop');
         },
+        onMotoBonus: (bonbons, summary) => {
+          setCandies((prev) => prev + bonbons);
+          setLastDelta({ amount: bonbons, key: Date.now() });
+          setConfettiKey((k) => k + 1);
+          setProgression((prev) => ({
+            ...prev,
+            totalWon: prev.totalWon + bonbons,
+          }));
+          showToast(summary);
+        },
       });
 
       const initialOutfit =
@@ -469,6 +489,7 @@ export default function App() {
       (window as unknown as Record<string, unknown>).__casino = {
         teleport: (zoneId: string) => engineRef.current?.teleportToZone(zoneId),
         boardLoaner: () => engineRef.current?.boardRaceLoaner(),
+        boardMotoLoaner: () => engineRef.current?.boardMotoLoaner(),
         boardAircraft: (kind: AircraftKind) => engineRef.current?.boardAircraft(kind),
         boardTrain: () => engineRef.current?.boardTrain(),
         travelStation: (stationId: string) => engineRef.current?.travelToTrainStation(stationId),
@@ -494,12 +515,19 @@ export default function App() {
 
   const handleLoadingComplete = useCallback(() => {
     setIsLoading(false);
+    soundEngine.unlock();
+    soundEngine.startBgm();
   }, []);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
       soundEngine.setMuted(next);
+      if (next) {
+        soundEngine.stopBgm();
+      } else {
+        soundEngine.startBgm();
+      }
       return next;
     });
   }, []);
@@ -772,6 +800,7 @@ export default function App() {
         <>
           <TouchJoysticks
             active={!anyModalOpen}
+            disableMoveStick={drivingState.isDriving}
             onMoveChange={handleMoveJoystick}
             onCameraChange={handleCameraJoystick}
           />
@@ -840,6 +869,9 @@ export default function App() {
             onRescueCandies={handleRescueCandies}
             onStartRace={handleStartRace}
             onBoardLoaner={handleBoardLoaner}
+            onBoardMotoLoaner={handleBoardMotoLoaner}
+            onDriveTouchControls={(opts) => engineRef.current?.setDriveTouchControls(opts)}
+            onMotoStuntControls={(opts) => engineRef.current?.setMotoStuntControls(opts)}
           />
         </>
       )}

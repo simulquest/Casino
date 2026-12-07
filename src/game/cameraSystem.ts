@@ -1,6 +1,7 @@
 import { MEZZANINE_DECK, MEZZANINE_FLOOR_Y, MEZZ_CORRIDOR, STAIRS, isInMezzanineRegion, isOnMezzanineDeck } from './mezzanineLayout';
 import { GARAGE_BOUNDS, isInsideInterior, isOutdoorCityCoord } from './cityLayout';
 import { CORRIDOR_HEIGHT, WALL_HEIGHT } from './config';
+import { isInMotoParkRegion } from './motoPark';
 
 export interface CameraBlocker {
   id?: string;
@@ -381,7 +382,11 @@ export function stepSpringArmCamera(rig: CameraRigState, input: StepCameraInput)
     camX = Math.max(-375, Math.min(244, camX));
     camZ = Math.max(-232, Math.min(234, camZ));
   } else if (isOutdoorCityCoord(px, pz)) {
-    if (px <= -144.5) {
+    if (isInMotoParkRegion(px, pz)) {
+      // Grand Terrain de Ride Moto (Bosses, Tremplins & Figures)
+      camX = Math.max(-166, Math.min(-44.5, camX));
+      camZ = Math.max(-124, Math.min(24, camZ));
+    } else if (px <= -144.5) {
       // Grand Domaine Alpin Mont Bonbon & sentier d'accès ski
       camX = Math.max(-364, Math.min(-134, camX));
       camZ = Math.max(-226, Math.min(162, camZ));

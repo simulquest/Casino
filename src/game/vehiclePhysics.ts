@@ -1,6 +1,8 @@
 export interface CarPhysicsState {
   x: number;
+  y: number;
   z: number;
+  vy: number;
   yaw: number;
   /** Vitesse longitudinale signée le long de l'axe avant (m/s). */
   speed: number;
@@ -12,11 +14,20 @@ export interface CarPhysicsState {
   boostExhausted: boolean;
   /** Indique si le Nitro est actif sur cette frame. */
   boostActive: boolean;
-  /** Assiette avant/arrière (rad) pour cabrage au boost et plongée au freinage. */
+  /** Assiette avant/arrière totale appliquée au châssis (rad, négatif = nez levé). */
   bodyPitch: number;
-  /** Roulis latéral (rad) dans les virages. */
+  /** Roulis / inclinaison latérale (rad) dans les virages. */
   bodyRoll: number;
   wheelPhase: number;
+  /** Cinématique aérienne & figures moto */
+  airborne: boolean;
+  airTime: number;
+  airPitch: number;
+  airYawSpin: number;
+  wheeliePitch: number;
+  wheelieMode: 'none' | 'rear' | 'front';
+  wheelieTimer: number;
+  trickLabels: string[];
 }
 
 export interface CarPhysicsInput {
@@ -28,6 +39,13 @@ export interface CarPhysicsInput {
   accel: number;
   turnSpeed: number;
   speedLimit?: number; // ex. pelouse circuit
+  isMoto?: boolean;
+  groundY?: number;
+  groundSlopePitch?: number; // radians (>0 = montée devant)
+  wheelieInput?: -1 | 0 | 1; // +1 = roue arrière, -1 = roue avant (stoppie)
+  jumpPressed?: boolean;
+  flipInput?: number; // -1 = backflip, +1 = frontflip
+  spinInput?: number; // -1..1 = 360° en vol
   dt: number;
 }
 
@@ -36,12 +54,18 @@ export interface CarPhysicsStepResult {
   moveZ: number;
   speedDelta: number;
   isDrifting: boolean;
+  stuntBonbons: number;
+  stuntSummary: string | null;
+  crashed: boolean;
+  landedAir: boolean;
 }
 
-export function createCarPhysicsState(x: number, z: number, yaw: number): CarPhysicsState {
+export function createCarPhysicsState(x: number, z: number, yaw: number, y = 0.02): CarPhysicsState {
   return {
     x,
+    y,
     z,
+    vy: 0,
     yaw,
     speed: 0,
     lateralSpeed: 0,
@@ -51,19 +75,37 @@ export function createCarPhysicsState(x: number, z: number, yaw: number): CarPhy
     bodyPitch: 0,
     bodyRoll: 0,
     wheelPhase: 0,
+    airborne: false,
+    airTime: 0,
+    airPitch: 0,
+    airYawSpin: 0,
+    wheeliePitch: 0,
+    wheelieMode: 'none',
+    wheelieTimer: 0,
+    trickLabels: [],
   };
+}
+
+function wrapAngleRad(a: number): number {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
 }
 
 /**
  * Cinématique retravaillée :
  * - Nitro Boost indépendant avec recharge fluide et coup de fouet (x1.45 vitesse max, x1.75 accélération).
  * - Adhérence latérale dynamique + glisse contrôlée (drift) en virage serré ou au frein à main.
- * - Suspension (cabrage / plongée / roulis) appliquée au châssis 3D.
+ * - Sauts sur bosses & tremplins + figures moto (roue arrière, roue avant, backflip, frontflip, 360°).
  */
 export function stepCarPhysics(car: CarPhysicsState, input: CarPhysicsInput): CarPhysicsStepResult {
   const dt = Math.min(Math.max(input.dt, 0.001), 0.1);
   const rawThrottle = Math.max(-1, Math.min(1, input.throttle));
   const rawSteer = Math.max(-1, Math.min(1, input.steer));
+  const isMoto = Boolean(input.isMoto);
+  const groundY = input.groundY ?? 0.02;
+  const slopePitch = input.groundSlopePitch ?? 0;
 
   // --- 1. Gestion dédiée du Nitro Boost ---
   const wantsForwardBoost = input.wantsBoost && !input.handbrake && rawThrottle >= -0.05 && !car.boostExhausted && car.boostCharge > 0.5;
@@ -92,31 +134,33 @@ export function stepCarPhysics(car: CarPhysicsState, input: CarPhysicsInput): Ca
   const reverseTop = -input.maxSpeed * 0.48;
   const prevSpeed = car.speed;
 
-  if (input.handbrake) {
-    car.speed = car.speed + (0 - car.speed) * (1 - Math.exp(-8.2 * dt));
-    if (Math.abs(car.speed) < 0.08) car.speed = 0;
-  } else if (car.boostActive) {
-    // Le Nitro pousse même sans maintenir Z/W tout en amplifiant la poussée si gaz à fond
-    const driveThrust = Math.max(0.75, rawThrottle);
-    car.speed = Math.min(effectiveTop, car.speed + input.accel * boostAccelMult * driveThrust * dt);
-  } else if (rawThrottle > 0.05) {
-    if (car.speed > effectiveTop) {
-      // Décélération progressive si l'on vient de couper le Nitro
-      car.speed = Math.max(effectiveTop, car.speed - input.accel * 0.55 * dt);
+  if (!car.airborne) {
+    if (input.handbrake) {
+      car.speed = car.speed + (0 - car.speed) * (1 - Math.exp(-8.2 * dt));
+      if (Math.abs(car.speed) < 0.08) car.speed = 0;
+    } else if (car.boostActive) {
+      const driveThrust = Math.max(0.75, rawThrottle);
+      car.speed = Math.min(effectiveTop, car.speed + input.accel * boostAccelMult * driveThrust * dt);
+    } else if (rawThrottle > 0.05) {
+      if (car.speed > effectiveTop) {
+        car.speed = Math.max(effectiveTop, car.speed - input.accel * 0.55 * dt);
+      } else {
+        car.speed = Math.min(effectiveTop, car.speed + input.accel * rawThrottle * dt);
+      }
+    } else if (rawThrottle < -0.05) {
+      if (car.speed > 1.0) {
+        car.speed = Math.max(0, car.speed - input.accel * 2.25 * dt);
+      } else {
+        car.speed = Math.max(reverseTop, car.speed + input.accel * 0.88 * rawThrottle * dt);
+      }
     } else {
-      car.speed = Math.min(effectiveTop, car.speed + input.accel * rawThrottle * dt);
-    }
-  } else if (rawThrottle < -0.05) {
-    if (car.speed > 1.0) {
-      // Freinage mordant avant de passer la marche arrière
-      car.speed = Math.max(0, car.speed - input.accel * 2.25 * dt);
-    } else {
-      car.speed = Math.max(reverseTop, car.speed + input.accel * 0.88 * rawThrottle * dt);
+      const coastDamp = 1 - Math.exp(-3.1 * dt);
+      car.speed += (0 - car.speed) * coastDamp;
+      if (Math.abs(car.speed) < 0.05) car.speed = 0;
     }
   } else {
-    const coastDamp = 1 - Math.exp(-3.1 * dt);
-    car.speed += (0 - car.speed) * coastDamp;
-    if (Math.abs(car.speed) < 0.05) car.speed = 0;
+    // En vol : léger frottement de l'air seulement
+    car.speed *= Math.exp(-0.18 * dt);
   }
 
   if (input.speedLimit !== undefined && car.speed > input.speedLimit && !car.boostActive) {
@@ -130,31 +174,205 @@ export function stepCarPhysics(car: CarPhysicsState, input: CarPhysicsInput): Ca
   const steerGain = minPivotFactor + (1 - minPivotFactor) * Math.min(1, absSpeed / 5.5);
   const highSpeedTrim = 1 - 0.16 * speedRatio;
   const steerSign = car.speed >= -0.15 ? 1 : -1;
-  const yawRate = rawSteer * steerSign * input.turnSpeed * steerGain * highSpeedTrim;
+  const airSteerMult = car.airborne ? 0.32 : 1.0;
+  const yawRate = rawSteer * steerSign * input.turnSpeed * steerGain * highSpeedTrim * airSteerMult;
   car.yaw += yawRate * dt;
 
-  // Transfert latéral lors des virages appuyés
-  const slipBuild = rawSteer * Math.abs(car.speed) * (input.handbrake ? 0.42 : 0.19) * steerSign;
-  car.lateralSpeed += slipBuild * dt * 3.8;
-  const lateralGrip = input.handbrake ? 3.2 : 9.2;
-  car.lateralSpeed *= Math.exp(-lateralGrip * dt);
-  const maxLat = Math.max(1.2, absSpeed * 0.36);
-  car.lateralSpeed = Math.max(-maxLat, Math.min(maxLat, car.lateralSpeed));
+  if (!car.airborne) {
+    const slipBuild = rawSteer * Math.abs(car.speed) * (input.handbrake ? 0.42 : isMoto ? 0.12 : 0.19) * steerSign;
+    car.lateralSpeed += slipBuild * dt * 3.8;
+    const lateralGrip = input.handbrake ? 3.2 : isMoto ? 11.0 : 9.2;
+    car.lateralSpeed *= Math.exp(-lateralGrip * dt);
+    const maxLat = Math.max(1.2, absSpeed * (isMoto ? 0.26 : 0.36));
+    car.lateralSpeed = Math.max(-maxLat, Math.min(maxLat, car.lateralSpeed));
+  } else {
+    car.lateralSpeed *= Math.exp(-1.5 * dt);
+  }
 
-  const isDrifting = Math.abs(car.lateralSpeed) > 1.45 && absSpeed > 6.5;
+  const isDrifting = !car.airborne && Math.abs(car.lateralSpeed) > 1.45 && absSpeed > 6.5;
 
-  // --- 4. Suspension visuelle (assiette & roulis) ---
+  // --- 4. Cinématique verticale (tremplins, bosses, sauts) & figures moto ---
+  let stuntBonbons = 0;
+  let stuntSummary: string | null = null;
+  let crashed = false;
+  let landedAir = false;
+  const labels: string[] = [];
+
+  const clampedSlope = Math.max(-0.55, Math.min(0.75, slopePitch));
+  const terrainFollowVy = car.speed * Math.tan(clampedSlope);
+
+  if (!car.airborne) {
+    if (input.groundY !== undefined) {
+      // Décollage au sommet d'un tremplin / d'une bosse rapide ou saut manuel moto
+      const dropBelow = car.y - groundY;
+      if (isMoto && input.jumpPressed) {
+        car.airborne = true;
+        car.airTime = 0;
+        car.airPitch = car.wheeliePitch;
+        car.airYawSpin = 0;
+        car.vy = Math.max(2.2, terrainFollowVy * 0.85) + 7.4;
+      } else if (dropBelow > 0.22 && (car.vy > 1.35 || absSpeed > 8.5)) {
+        car.airborne = true;
+        car.airTime = 0;
+        car.airPitch = car.wheeliePitch;
+        car.airYawSpin = 0;
+        car.vy = Math.max(1.4, car.vy * 1.05);
+      } else {
+        car.y = groundY;
+        car.vy = terrainFollowVy;
+      }
+    } else {
+      car.y = groundY;
+      car.vy = 0;
+    }
+
+    // Roue arrière / roue avant (stoppie) sur le sol à moto
+    let targetWheeliePitch = 0;
+    if (isMoto && !car.airborne) {
+      const wIn = input.wheelieInput ?? 0;
+      const canRear = wIn > 0 && car.speed >= 3.2;
+      const canFront = wIn < 0 && Math.abs(car.speed) >= 2.8;
+
+      if (canRear) {
+        if (car.wheelieMode === 'front' && car.wheelieTimer >= 0.45) {
+          const reward = Math.min(55, 10 + Math.floor(car.wheelieTimer * 12));
+          stuntBonbons += reward;
+          stuntSummary = `Roue Avant (+${reward} bonbons !)`;
+          car.wheelieTimer = 0;
+        }
+        car.wheelieMode = 'rear';
+        targetWheeliePitch = -0.48;
+        car.wheelieTimer += dt;
+        labels.push('Roue Arrière');
+      } else if (canFront) {
+        if (car.wheelieMode === 'rear' && car.wheelieTimer >= 0.45) {
+          const reward = Math.min(55, 10 + Math.floor(car.wheelieTimer * 12));
+          stuntBonbons += reward;
+          stuntSummary = `Roue Arrière (+${reward} bonbons !)`;
+          car.wheelieTimer = 0;
+        }
+        car.wheelieMode = 'front';
+        targetWheeliePitch = 0.38;
+        car.wheelieTimer += dt;
+        labels.push('Roue Avant');
+      } else {
+        if (car.wheelieMode !== 'none' && car.wheelieTimer >= 0.45) {
+          const reward = Math.min(55, 10 + Math.floor(car.wheelieTimer * 12));
+          const title = car.wheelieMode === 'rear' ? 'Roue Arrière' : 'Roue Avant';
+          stuntBonbons += reward;
+          stuntSummary = `${title} (+${reward} bonbons !)`;
+        }
+        car.wheelieMode = 'none';
+        car.wheelieTimer = 0;
+      }
+    } else if (!car.airborne) {
+      car.wheelieMode = 'none';
+      car.wheelieTimer = 0;
+    }
+
+    car.wheeliePitch += (targetWheeliePitch - car.wheeliePitch) * (1 - Math.exp(-11 * dt));
+  } else {
+    // Phase aérienne : gravité + flips + vrilles 360°
+    car.airTime += dt;
+    car.vy -= 21.5 * dt;
+    car.y += car.vy * dt;
+
+    if (isMoto) {
+      const flipIn = Math.max(-1, Math.min(1, input.flipInput ?? 0));
+      const spinIn = Math.max(-1, Math.min(1, input.spinInput ?? 0));
+      // flipIn < 0 => Backflip (pitch négatif), flipIn > 0 => Frontflip (pitch positif)
+      car.airPitch += flipIn * 5.6 * dt;
+      car.airYawSpin += spinIn * 6.0 * dt;
+
+      const absPitch = Math.abs(car.airPitch);
+      const flipCount = Math.floor((absPitch + 1.45) / (Math.PI * 2));
+      if (flipCount >= 1) {
+        const prefix = flipCount >= 2 ? 'Double ' : '';
+        labels.push(car.airPitch < 0 ? `${prefix}Backflip` : `${prefix}Frontflip`);
+      }
+      const spinCount = Math.floor((Math.abs(car.airYawSpin) + 1.45) / (Math.PI * 2));
+      if (spinCount >= 1) {
+        labels.push(spinCount >= 2 ? '720°' : '360°');
+      }
+      if (car.airTime >= 0.85) {
+        labels.push('Gros Saut');
+      }
+    }
+
+    if (car.y <= groundY) {
+      car.y = groundY;
+      car.vy = 0;
+      car.airborne = false;
+      landedAir = true;
+
+      if (isMoto) {
+        const errPitch = Math.abs(wrapAngleRad(car.airPitch));
+        if (errPitch > 1.32 && car.airTime > 0.35) {
+          crashed = true;
+          car.speed *= 0.42;
+          car.lateralSpeed = 0;
+          car.wheelieMode = 'none';
+          car.wheelieTimer = 0;
+          car.wheeliePitch = 0;
+          stuntSummary = 'Chute ! Atterrissage raté';
+        } else {
+          const flipCount = Math.floor((Math.abs(car.airPitch) + 1.45) / (Math.PI * 2));
+          const spinCount = Math.floor((Math.abs(car.airYawSpin) + 1.45) / (Math.PI * 2));
+          const bigAirBonus = car.airTime >= 0.85 ? 20 : 0;
+          const wheelieHoldBonus =
+            car.wheelieMode !== 'none' && car.wheelieTimer >= 0.35
+              ? Math.min(35, 8 + Math.floor(car.wheelieTimer * 10))
+              : 0;
+          const total = flipCount * 35 + spinCount * 25 + bigAirBonus + wheelieHoldBonus;
+          if (total > 0) {
+            const parts: string[] = [];
+            if (flipCount >= 1) {
+              const pfx = flipCount >= 2 ? 'Double ' : '';
+              parts.push(car.airPitch < 0 ? `${pfx}Backflip` : `${pfx}Frontflip`);
+            }
+            if (spinCount >= 1) parts.push(spinCount >= 2 ? '720°' : '360°');
+            if (bigAirBonus > 0) parts.push('Gros Saut');
+            if (wheelieHoldBonus > 0) parts.push('Envol en Roue');
+            stuntBonbons += total;
+            stuntSummary = `${parts.join(' + ')} (+${total} bonbons !)`;
+          }
+          car.wheelieMode = 'none';
+          car.wheelieTimer = 0;
+          car.wheeliePitch = 0;
+        }
+      }
+
+      car.airPitch = 0;
+      car.airYawSpin = 0;
+      car.airTime = 0;
+    }
+  }
+
+  car.trickLabels = labels;
+
+  // --- 5. Suspension visuelle (assiette & roulis) ---
   const accelInstant = (car.speed - prevSpeed) / dt;
-  const targetPitch = Math.max(
+  const suspPitch = Math.max(
     -0.085,
     Math.min(0.085, -accelInstant * 0.0028 + (car.boostActive ? -0.042 : 0)),
   );
-  const targetRoll = Math.max(-0.11, Math.min(0.11, -rawSteer * speedRatio * (input.handbrake ? 0.11 : 0.075)));
+  const terrainVisualPitch = car.airborne ? 0 : -clampedSlope * 0.85;
+  const targetPitch = car.airborne
+    ? car.airPitch
+    : suspPitch + car.wheeliePitch + terrainVisualPitch;
+  const maxRoll = isMoto ? 0.32 : 0.11;
+  const targetRoll = car.airborne
+    ? -rawSteer * 0.22
+    : Math.max(-maxRoll, Math.min(maxRoll, -rawSteer * speedRatio * (isMoto ? 0.3 : input.handbrake ? 0.11 : 0.075)));
   const suspDamp = 1 - Math.exp(-12 * dt);
-  car.bodyPitch += (targetPitch - car.bodyPitch) * suspDamp;
+  if (car.airborne) {
+    car.bodyPitch = car.airPitch;
+  } else {
+    car.bodyPitch += (targetPitch - car.bodyPitch) * suspDamp;
+  }
   car.bodyRoll += (targetRoll - car.bodyRoll) * suspDamp;
 
-  // --- 5. Vecteur de déplacement monde ---
+  // --- 6. Vecteur de déplacement monde ---
   const fwdX = Math.sin(car.yaw);
   const fwdZ = Math.cos(car.yaw);
   const rightX = Math.cos(car.yaw);
@@ -169,6 +387,10 @@ export function stepCarPhysics(car: CarPhysicsState, input: CarPhysicsInput): Ca
     moveZ,
     speedDelta: car.speed - prevSpeed,
     isDrifting,
+    stuntBonbons,
+    stuntSummary,
+    crashed,
+    landedAir,
   };
 }
 

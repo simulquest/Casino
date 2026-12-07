@@ -527,6 +527,52 @@ class SoundEngine {
     this.playTone(330, 0.22, 'sine', 0.06, 990);
     this.playTone(660, 0.24, 'triangle', 0.05, 1320, 0.06);
   }
+
+  private bgmPlaying = false;
+  private bgmTimer: number | null = null;
+
+  public startBgm(): void {
+    if (this.bgmPlaying || this.muted) return;
+    this.bgmPlaying = true;
+    const chordProgression = [
+      [261.63, 329.63, 392.0],
+      [220.0, 261.63, 329.63],
+      [174.61, 220.0, 261.63],
+      [196.0, 246.94, 293.66],
+    ];
+    let chordIdx = 0;
+
+    const playChord = () => {
+      if (!this.bgmPlaying || this.muted) return;
+      const chord = chordProgression[chordIdx % chordProgression.length];
+      chordIdx++;
+      chord.forEach((freq, i) => {
+        this.playTone(freq * 0.5, 3.2, i === 0 ? 'sine' : 'triangle', 0.015, undefined, i * 0.1);
+      });
+      this.bgmTimer = window.setTimeout(playChord, 3500);
+    };
+
+    playChord();
+  }
+
+  public stopBgm(): void {
+    this.bgmPlaying = false;
+    if (this.bgmTimer) {
+      window.clearTimeout(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  public playNpcMurmur(npcId: string): void {
+    if (this.muted) return;
+    let hash = 0;
+    for (let i = 0; i < npcId.length; i++) {
+      hash = (hash * 31 + npcId.charCodeAt(i)) >>> 0;
+    }
+    const baseFreq = 220 + (hash % 5) * 45;
+    this.playTone(baseFreq, 0.12, 'sine', 0.018, baseFreq * 1.08);
+    this.playTone(baseFreq * 1.25, 0.1, 'triangle', 0.014, baseFreq * 1.15, 0.08);
+  }
 }
 
 export const soundEngine = new SoundEngine();

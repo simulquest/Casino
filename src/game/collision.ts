@@ -41,6 +41,13 @@ import {
 } from './config';
 
 import {
+  MOTO_PARK_CONNECTOR_ZONE,
+  MOTO_PARK_OBSTACLES,
+  MOTO_PARK_WALKABLE_ZONES,
+  MOTO_WHOOPS_LANE,
+  isInMotoParkRegion,
+} from './motoPark';
+import {
   SKI_CONNECTOR_ZONE,
   SKI_SLOPE_BOUNDS,
   SKI_STATIC_OBSTACLES,
@@ -67,6 +74,7 @@ export const ALL_WALKABLE_ZONES: WalkableZone[] = [
   CIRCUIT_ZONE,
   ...AIRPORT_WALKABLE_ZONES,
   ...SKI_WALKABLE_ZONES,
+  ...MOTO_PARK_WALKABLE_ZONES,
 ];
 export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
   ...STATIC_OBSTACLES,
@@ -75,6 +83,7 @@ export const ALL_STATIC_OBSTACLES: ObstacleBox[] = [
   ...CIRCUIT_OBSTACLES,
   ...AIRPORT_OBSTACLES,
   ...SKI_STATIC_OBSTACLES,
+  ...MOTO_PARK_OBSTACLES,
   ...TRAIN_STATIONS.map((st) => ({
     id: st.id,
     x: st.x,
@@ -293,6 +302,22 @@ export function getRoomLabelAt(pos: Vec2XZ): string {
       return classifySkiRunAt(pos.x, pos.z).name;
     }
     if (pos.x <= SKI_CONNECTOR_ZONE.maxX) return 'Sentier du Mont Bonbon';
+  }
+
+  // Terrain de Ride Moto (Bosses, Sauts & Figures)
+  if (isInMotoParkRegion(pos.x, pos.z)) {
+    if (pos.z > MOTO_PARK_CONNECTOR_ZONE.minZ && pos.z <= MOTO_PARK_CONNECTOR_ZONE.maxZ) {
+      return 'Accès Terrain Moto';
+    }
+    if (
+      pos.x >= MOTO_WHOOPS_LANE.minX &&
+      pos.x <= MOTO_WHOOPS_LANE.maxX &&
+      pos.z >= MOTO_WHOOPS_LANE.minZ &&
+      pos.z <= MOTO_WHOOPS_LANE.maxZ
+    ) {
+      return 'Piste des Bosses · Moto Park';
+    }
+    return 'Terrain de Ride Moto';
   }
 
   // Exterior Candy City, Airport & Circuit districts

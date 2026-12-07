@@ -46,8 +46,8 @@ interface PedVisual {
 }
 
 /**
- * Standalone composite low-poly car builder used for both the Garage showcase,
- * the player's drivable car, and city traffic.
+ * Standalone composite low-poly car / motorcycle builder used for both the Garage showcase,
+ * the player's drivable vehicle, and city traffic.
  */
 export function buildStandaloneCarMesh(style: PlayerCarStyle, colorHex: number): CarModelHandle {
   const geos: THREE.BufferGeometry[] = [];
@@ -65,19 +65,20 @@ export function buildStandaloneCarMesh(style: PlayerCarStyle, colorHex: number):
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
+  const isMoto = style === 'moto';
   const isVan = style === 'van';
   const isCoupe = style === 'coupe';
   const isSupercar = style === 'supercar';
 
-  const length = isVan ? 4.2 : isSupercar ? 4.15 : isCoupe ? 3.65 : 3.9;
-  const width = isVan ? 1.85 : isSupercar ? 1.92 : 1.75;
-  const bodyH = isVan ? 0.85 : isSupercar ? 0.56 : 0.68;
+  const length = isMoto ? 2.4 : isVan ? 4.2 : isSupercar ? 4.15 : isCoupe ? 3.65 : 3.9;
+  const width = isMoto ? 0.65 : isVan ? 1.85 : isSupercar ? 1.92 : 1.75;
+  const bodyH = isMoto ? 0.52 : isVan ? 0.85 : isSupercar ? 0.56 : 0.68;
 
   const bodyMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: colorHex,
-      roughness: isSupercar ? 0.28 : 0.42,
-      metalness: isSupercar ? 0.55 : 0.25,
+      roughness: isSupercar || isMoto ? 0.28 : 0.42,
+      metalness: isSupercar || isMoto ? 0.55 : 0.25,
       flatShading: true,
     }),
   );
@@ -98,10 +99,100 @@ export function buildStandaloneCarMesh(style: PlayerCarStyle, colorHex: number):
     new THREE.MeshBasicMaterial({ color: 0x09040a, transparent: true, opacity: 0.24, depthWrite: false }),
   );
 
-  const shadow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width + 0.25, length + 0.1)), shadowMat);
+  const shadow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(width + 0.3, length + 0.15)), shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.024;
   root.add(shadow);
+
+  const boostFlames: THREE.Mesh[] = [];
+
+  if (isMoto) {
+    const frameMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 }));
+
+    // Carénage central & réservoir profilé
+    const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.82, bodyH * 0.78, length * 0.72)), bodyMat);
+    chassis.position.set(0, 0.34 + bodyH * 0.44, 0.02);
+    chassis.castShadow = true;
+    bodyGroup.add(chassis);
+
+    const tank = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.72, 0.26, 0.68)), bodyMat);
+    tank.position.set(0, 0.34 + bodyH * 0.88, 0.28);
+    tank.rotation.x = -0.15;
+    tank.castShadow = true;
+    bodyGroup.add(tank);
+
+    const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.68, 0.16, length * 0.36)), tireMat);
+    seat.position.set(0, 0.34 + bodyH * 0.82, -0.34);
+    bodyGroup.add(seat);
+
+    // Fourche avant inclinée + guidon + bulle
+    const fork = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.78, 0.14)), bumperMat);
+    fork.position.set(0, 0.68, length * 0.27);
+    fork.rotation.x = -0.32;
+    bodyGroup.add(fork);
+
+    const handlebar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.08, 0.09)), frameMat);
+    handlebar.position.set(0, 1.04, 0.52);
+    bodyGroup.add(handlebar);
+
+    const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.74, 0.36, 0.36)), glassMat);
+    windshield.position.set(0, 1.0, 0.68);
+    windshield.rotation.x = 0.42;
+    bodyGroup.add(windshield);
+
+    // Garde-boue avant & arrière + double pot d'échappement
+    const rearFender = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.1, 0.52)), bodyMat);
+    rearFender.position.set(0, 0.72, -length * 0.36);
+    rearFender.rotation.x = -0.38;
+    bodyGroup.add(rearFender);
+
+    for (const ex of [-0.2, 0.2]) {
+      const pipe = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.055, 0.07, 0.72, 8)), bumperMat);
+      pipe.rotation.x = Math.PI / 2 - 0.14;
+      pipe.position.set(ex, 0.44, -0.68);
+      bodyGroup.add(pipe);
+    }
+
+    const hl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.1)), headlightMat);
+    hl.position.set(0, 0.78, length * 0.42);
+    bodyGroup.add(hl);
+    const tl = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.12, 0.1)), taillightMat);
+    tl.position.set(0, 0.76, -length * 0.44);
+    bodyGroup.add(tl);
+
+    const flameGeo = trackGeo(new THREE.ConeGeometry(0.15, 0.85, 7));
+    flameGeo.rotateX(-Math.PI / 2);
+    const flame = new THREE.Mesh(flameGeo, flameMat);
+    flame.position.set(0, 0.44, -length * 0.5 - 0.42);
+    flame.visible = false;
+    bodyGroup.add(flame);
+    boostFlames.push(flame);
+
+    const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 12));
+    wheelGeo.rotateZ(Math.PI / 2);
+    const hubGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.22, 8));
+    hubGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Mesh[] = [];
+    for (const z of [length * 0.36, -length * 0.36]) {
+      const tire = new THREE.Mesh(wheelGeo, tireMat);
+      tire.position.set(0, 0.34, z);
+      const hub = new THREE.Mesh(hubGeo, hubMat);
+      tire.add(hub);
+      bodyGroup.add(tire);
+      wheels.push(tire);
+    }
+
+    return {
+      root,
+      bodyGroup,
+      wheels,
+      boostFlames,
+      dispose() {
+        geos.forEach((g) => g.dispose());
+        mats.forEach((m) => m.dispose());
+      },
+    };
+  }
 
   const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, bodyH, length)), bodyMat);
   chassis.position.y = 0.34 + bodyH * 0.5;
@@ -139,10 +230,8 @@ export function buildStandaloneCarMesh(style: PlayerCarStyle, colorHex: number):
     bodyGroup.add(tl);
   }
 
-  // Twin Nitro boost exhaust flames (toggled visible during boost)
   const flameGeo = trackGeo(new THREE.ConeGeometry(0.18, 0.95, 7));
   flameGeo.rotateX(-Math.PI / 2);
-  const boostFlames: THREE.Mesh[] = [];
   for (const ex of [-width * 0.24, width * 0.24]) {
     const flame = new THREE.Mesh(flameGeo, flameMat);
     flame.position.set(ex, 0.44, -length * 0.5 - 0.48);
@@ -217,7 +306,6 @@ export function buildCityActors(): CityActorsSystem {
     return m;
   };
 
-  // --- Shared Car Geometries & Materials ---
   const wheelGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 10));
   wheelGeo.rotateZ(Math.PI / 2);
   const hubGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.26, 8));
@@ -269,8 +357,8 @@ export function buildCityActors(): CityActorsSystem {
     const bodyMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: car.colorHex,
-        roughness: 0.42,
-        metalness: 0.25,
+        roughness: car.style === 'moto' ? 0.28 : 0.42,
+        metalness: car.style === 'moto' ? 0.55 : 0.25,
         flatShading: true,
       }),
     );
@@ -280,11 +368,52 @@ export function buildCityActors(): CityActorsSystem {
     shadow.position.y = 0.024;
     root.add(shadow);
 
+    const isMoto = car.style === 'moto';
     const isVan = car.style === 'van';
     const isCoupe = car.style === 'coupe';
-    const length = isVan ? 4.2 : isCoupe ? 3.65 : 3.9;
-    const width = isVan ? 1.85 : 1.75;
-    const bodyH = isVan ? 0.85 : 0.68;
+    const length = isMoto ? 2.4 : isVan ? 4.2 : isCoupe ? 3.65 : 3.9;
+    const width = isMoto ? 0.65 : isVan ? 1.85 : 1.75;
+    const bodyH = isMoto ? 0.52 : isVan ? 0.85 : 0.68;
+
+    if (isMoto) {
+      const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.85, bodyH * 0.85, length * 0.78)), bodyMat);
+      chassis.position.y = 0.34 + bodyH * 0.48;
+      chassis.castShadow = true;
+      root.add(chassis);
+
+      const seat = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.72, 0.16, length * 0.36)), tireMat);
+      seat.position.set(0, 0.34 + bodyH * 0.88, -0.26);
+      root.add(seat);
+
+      const handlebar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.86, 0.08, 0.09)), bumperMat);
+      handlebar.position.set(0, 1.0, 0.48);
+      root.add(handlebar);
+
+      const windshield = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width * 0.7, 0.32, 0.3)), glassMat);
+      windshield.position.set(0, 0.98, 0.62);
+      windshield.rotation.x = 0.4;
+      root.add(windshield);
+
+      const hl = new THREE.Mesh(headlightGeo, headlightMat);
+      hl.position.set(0, 0.76, length * 0.42);
+      root.add(hl);
+      const tl = new THREE.Mesh(headlightGeo, taillightMat);
+      tl.position.set(0, 0.74, -length * 0.44);
+      root.add(tl);
+
+      const wheels: THREE.Mesh[] = [];
+      const motoWheelGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 12));
+      motoWheelGeo.rotateZ(Math.PI / 2);
+      for (const z of [length * 0.36, -length * 0.36]) {
+        const tire = new THREE.Mesh(motoWheelGeo, tireMat);
+        tire.position.set(0, 0.32, z);
+        root.add(tire);
+        wheels.push(tire);
+      }
+
+      group.add(root);
+      return { state: car, root, wheels };
+    }
 
     const chassis = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(width, bodyH, length)), bodyMat);
     chassis.position.y = 0.34 + bodyH * 0.5;
@@ -351,7 +480,6 @@ export function buildCityActors(): CityActorsSystem {
     return { state: car, root, wheels };
   });
 
-  // --- Shared Pedestrian Geometries & Materials ---
   const pedShadowGeo = trackGeo(new THREE.CircleGeometry(0.36, 12));
   const torsoGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.56, 0.28));
   const headGeo = trackGeo(new THREE.SphereGeometry(0.2, 10, 8));

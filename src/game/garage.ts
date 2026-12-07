@@ -1,4 +1,4 @@
-export type PlayerCarStyle = 'coupe' | 'taxi' | 'sedan' | 'van' | 'supercar';
+export type PlayerCarStyle = 'coupe' | 'taxi' | 'sedan' | 'van' | 'supercar' | 'moto';
 
 export interface GarageCarConfig {
   id: string;
@@ -78,6 +78,20 @@ export const GARAGE_CARS: GarageCarConfig[] = [
     turnSpeed: 2.75,
     speedRating: 4,
     handlingRating: 3,
+  },
+  {
+    id: 'moto-candy',
+    name: 'Moto Candy Speedster',
+    tagline: 'Légère, foudroyante et taillée pour slalomer sur toutes les routes.',
+    style: 'moto',
+    colorHex: 0xec4899,
+    accentCss: '#ec4899',
+    price: 450,
+    maxSpeed: 24.0,
+    accel: 24.0,
+    turnSpeed: 3.8,
+    speedRating: 5,
+    handlingRating: 5,
   },
   {
     id: 'car-supreme',

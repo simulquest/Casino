@@ -374,6 +374,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   Skier
                 </button>
               </div>
+
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2 sm:col-span-2 ${
+                  currentRoom.includes('Moto') || currentRoom.includes('Bosses')
+                    ? 'bg-[#3d0e1e] border-rose-300'
+                    : 'bg-[#260913] border-rose-400/45'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-rose-200 truncate">
+                    Terrain de Ride Moto · Candy Moto Park
+                  </div>
+                  <div className="text-[11px] text-rose-200/75 truncate">
+                    Bosses, tremplins de saut, anneaux aériens & figures moto
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="teleport-moto-park"
+                  onClick={() => onTeleport('moto-park')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-rose-400 text-slate-950 hover:bg-rose-300 cursor-pointer shrink-0"
+                >
+                  <Navigation className="w-3 h-3" />
+                  Rider
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

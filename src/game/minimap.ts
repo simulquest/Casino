@@ -41,6 +41,7 @@ export const MEZZANINE_MAP_BOUNDS = { minX: 38, maxX: 90, minZ: -64, maxZ: 6 };
 export const CIRCUIT_MAP_BOUNDS = { minX: -52, maxX: 52, minZ: 123, maxZ: 188 };
 export const AIRPORT_MAP_BOUNDS = { minX: 70, maxX: 218, minZ: 26, maxZ: 206 };
 export const SKI_MAP_BOUNDS = { minX: -356, maxX: -140, minZ: -214, maxZ: 152 };
+export const MOTO_PARK_MAP_BOUNDS = { minX: -162, maxX: -46, minZ: -116, maxZ: 20 };
 
 /** Projette des coordonnées monde selon des bornes arbitraires (étage, circuit...). */
 export function boundsToWorldToMinimap(

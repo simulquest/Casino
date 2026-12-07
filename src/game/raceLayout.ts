@@ -1,6 +1,7 @@
 import { AIRPORT_WALKABLE_ZONES } from './airportLayout';
 import { ObstacleBox, WalkableZone } from './config';
 import { PlayerCarStyle } from './garage';
+import { MOTO_PARK_WALKABLE_ZONES } from './motoPark';
 
 /**
  * Circuit de Vitesse « Bonbon Ring » — au sud de Candy City (z > 124).
@@ -26,11 +27,12 @@ export const CIRCUIT_ZONE: WalkableZone = {
   maxZ: 188,
 };
 
-/** Zones franchissables en voiture (ville + route du circuit + circuit + aérodrome). */
+/** Zones franchissables en voiture/moto (ville + route du circuit + circuit + aérodrome + terrain moto). */
 export const DRIVE_ZONES: WalkableZone[] = [
   CIRCUIT_CONNECTOR_ZONE,
   CIRCUIT_ZONE,
   ...AIRPORT_WALKABLE_ZONES,
+  ...MOTO_PARK_WALKABLE_ZONES,
 ];
 
 export const TRACK_HALF_WIDTH = 5.0;

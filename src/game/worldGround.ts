@@ -7,6 +7,7 @@ import {
   isOutdoorCityCoord,
 } from './cityLayout';
 import { getMezzanineGroundY } from './mezzanineLayout';
+import { getMotoParkGroundY, isInMotoParkRegion } from './motoPark';
 import { isInCircuitRegion, getCircuitGroundY } from './raceLayout';
 import { getSkiGroundY, isInSkiRegion } from './skiPhysics';
 
@@ -36,12 +37,13 @@ function getInteriorGroundY(x: number, z: number): number | null {
 /**
  * Hauteur du sol (Y) en fonction de la position XZ :
  * rez-de-chaussée du palais, ville, garage, intérieurs accessibles,
- * patinoire, étage mezzanine (rampe d'escalier incluse), circuit, aérodrome et piste de ski.
+ * patinoire, étage mezzanine (rampe d'escalier incluse), circuit, aérodrome, terrain moto et piste de ski.
  */
 export function getGroundYAt(x: number, z: number): number {
   const mezz = getMezzanineGroundY(x, z);
   if (mezz !== null) return mezz;
   if (isInSkiRegion(x, z)) return getSkiGroundY(x, z);
+  if (isInMotoParkRegion(x, z)) return getMotoParkGroundY(x, z);
   if (isInAirportRegion(x, z)) return getAirportGroundY(x, z);
   if (isInCircuitRegion(x, z)) return getCircuitGroundY(x, z);
   const interior = getInteriorGroundY(x, z);

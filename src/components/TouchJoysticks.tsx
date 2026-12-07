@@ -3,6 +3,7 @@ import { JoystickInput } from '../scene/CasinoEngine';
 
 interface TouchJoysticksProps {
   active: boolean;
+  disableMoveStick?: boolean;
   onMoveChange: (input: JoystickInput) => void;
   onCameraChange: (input: JoystickInput) => void;
 }
@@ -19,11 +20,16 @@ const MAX_RADIUS = 46;
 
 /**
  * Dual hidden-until-touched virtual joysticks:
- * - Left half of screen: Character movement
+ * - Left half of screen: Character movement (disabled during driving in favor of pedals + steering buttons)
  * - Right half of screen: Camera rotation
  * Completely invisible when no fingers are touching the screen.
  */
-export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({ active, onMoveChange, onCameraChange }) => {
+export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({
+  active,
+  disableMoveStick = false,
+  onMoveChange,
+  onCameraChange,
+}) => {
   const [moveStick, setMoveStick] = useState<ActiveStickState | null>(null);
   const [camStick, setCamStick] = useState<ActiveStickState | null>(null);
 
@@ -40,6 +46,16 @@ export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({ active, onMoveCh
       onCameraChange({ x: 0, y: 0 });
     }
   }, [active, onMoveChange, onCameraChange]);
+
+  useEffect(() => {
+    if (disableMoveStick && moveRef.current) {
+      moveRef.current = null;
+      setMoveStick(null);
+      onMoveChange({ x: 0, y: 0 });
+    } else if (disableMoveStick) {
+      onMoveChange({ x: 0, y: 0 });
+    }
+  }, [disableMoveStick, onMoveChange]);
 
   useEffect(() => {
     if (!active) return;
@@ -76,7 +92,7 @@ export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({ active, onMoveCh
 
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        if (t.clientX < halfWidth && !moveRef.current) {
+        if (t.clientX < halfWidth && !moveRef.current && !disableMoveStick) {
           const stick: ActiveStickState = {
             touchId: t.identifier,
             originX: t.clientX,
@@ -104,7 +120,7 @@ export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({ active, onMoveCh
       let handled = false;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
-        if (moveRef.current && t.identifier === moveRef.current.touchId) {
+        if (!disableMoveStick && moveRef.current && t.identifier === moveRef.current.touchId) {
           const { updated, norm } = updateStickFromCoords(moveRef.current, t.clientX, t.clientY);
           moveRef.current = updated;
           setMoveStick(updated);
@@ -151,7 +167,7 @@ export const TouchJoysticks: React.FC<TouchJoysticksProps> = ({ active, onMoveCh
       window.removeEventListener('touchend', handleTouchEnd);
       window.removeEventListener('touchcancel', handleTouchEnd);
     };
-  }, [active, onMoveChange, onCameraChange]);
+  }, [active, disableMoveStick, onMoveChange, onCameraChange]);
 
   const renderStick = (stick: ActiveStickState | null, label: string, accentBorder: string) => {
     if (!stick) return null;

@@ -1,8 +1,11 @@
 import React from 'react';
 import {
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Award,
+  Bike,
   Car,
   Compass,
   Flag,
@@ -85,6 +88,9 @@ interface GameHudProps {
   onRescueCandies: () => void;
   onStartRace: () => void;
   onBoardLoaner: () => void;
+  onBoardMotoLoaner: () => void;
+  onDriveTouchControls: (opts: { throttle?: number; steer?: number }) => void;
+  onMotoStuntControls: (opts: { wheelie?: -1 | 0 | 1; flip?: number; spin?: number; jump?: boolean }) => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -142,6 +148,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   onRescueCandies,
   onStartRace,
   onBoardLoaner,
+  onBoardMotoLoaner,
+  onDriveTouchControls,
+  onMotoStuntControls,
 }) => {
   const vip = getVipRank(totalWon).current;
   const streakBonus = getStreakBonusPct(winStreak);
@@ -253,7 +262,9 @@ export const GameHud: React.FC<GameHudProps> = ({
         {hudToast && (
           <div
             key={`m-${hudToast.key}`}
-            className="md:hidden self-center mt-1.5 px-3 py-1 rounded-xl text-[11px] font-extrabold text-emerald-200 bg-emerald-950/95 border border-emerald-400/60 shadow-lg max-w-[92vw] text-center"
+            className={`md:hidden self-center ${
+              drivingState.isDriving || flyingState.isFlying ? 'mt-14' : 'mt-1.5'
+            } px-3 py-1 rounded-xl text-[11px] font-extrabold text-emerald-200 bg-emerald-950/95 border border-emerald-400/60 shadow-lg max-w-[92vw] text-center`}
           >
             {hudToast.message}
           </div>
@@ -788,7 +799,37 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && circuitNear.nearLoaner && !modalOpen && (
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && drivingState.nearMotoLoaner && !modalOpen && (
+          <button
+            type="button"
+            data-interact="true"
+            data-testid="moto-loaner-prompt"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onBoardMotoLoaner();
+            }}
+            className="pointer-events-auto animate-candy-float flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl cursor-pointer transition-transform active:scale-95"
+            style={{
+              background: 'rgba(38, 10, 20, 0.95)',
+              border: '2px solid #f43f5e',
+              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-rose-500 text-white font-extrabold text-sm shadow">
+              F
+            </span>
+            <div className="text-left">
+              <span className="block text-xs sm:text-sm font-bold text-rose-200">
+                Appuyez sur [E / F] pour rider
+              </span>
+              <span className="block text-[11px] sm:text-xs text-amber-300 font-semibold">
+                Moto Cross Bonbon · Terrain de Ride Moto
+              </span>
+            </div>
+          </button>
+        )}
+
+        {!drivingState.isDriving && !flyingState.isFlying && !nearestBooth && !nearestChest && !nearGarage && !nearShop && !flyingState.nearAircraftKind && !drivingState.nearMotoLoaner && circuitNear.nearLoaner && !modalOpen && (
           <button
             type="button"
             data-interact="true"
@@ -998,62 +1039,87 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         )}
 
-        {/* Compact Car Driving HUD + Nitro Gauge */}
+        {/* Compact Car & Moto Driving HUD + Stunt Banner */}
         {drivingState.isDriving && !modalOpen && (
-          <div
-            data-testid="driving-hud"
-            className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-2 rounded-2xl max-w-[94vw]"
-            style={{
-              background: 'rgba(14, 23, 38, 0.94)',
-              border: drivingState.boostActive
-                ? '2px solid #38bdf8'
-                : '2px solid rgba(56, 189, 248, 0.65)',
-              boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
-            }}
-          >
-            <Car className="w-5 h-5 text-sky-400 shrink-0 hidden sm:block" />
-            <div className="leading-tight min-w-[78px]">
-              <span className="block text-[10px] font-bold text-sky-200 truncate max-w-[125px]">
-                {drivingState.activeCarName}
-              </span>
-              <div className="flex items-baseline gap-1.5">
-                <span data-testid="driving-speed" className="text-sm sm:text-base font-extrabold tabular-nums text-amber-300">
-                  {drivingState.speedKmh} km/h
-                </span>
-                {drivingState.isDrifting && (
-                  <span className="text-[9px] font-extrabold uppercase text-orange-300">Drift</span>
-                )}
+          <div className="pointer-events-none fixed top-12 left-1/2 -translate-x-1/2 md:top-auto md:bottom-5 z-20 flex flex-col items-center gap-1.5 max-w-[94vw]">
+            {drivingState.isMoto && (drivingState.activeTricks.length > 0 || drivingState.lastStuntText) && (
+              <div
+                data-testid={drivingState.activeTricks.length > 0 ? 'moto-active-tricks' : 'moto-last-stunt'}
+                className="px-3.5 py-1 rounded-xl text-xs sm:text-sm font-extrabold shadow-lg border whitespace-nowrap"
+                style={{
+                  background: drivingState.activeTricks.length > 0 ? 'rgba(56, 12, 28, 0.96)' : 'rgba(6, 52, 34, 0.95)',
+                  borderColor: drivingState.activeTricks.length > 0 ? '#fb7185' : '#34d399',
+                  color: drivingState.activeTricks.length > 0 ? '#fde047' : '#a7f3d0',
+                }}
+              >
+                {drivingState.activeTricks.length > 0
+                  ? `Figure Moto : ${drivingState.activeTricks.join(' + ')}`
+                  : drivingState.lastStuntText}
               </div>
-            </div>
-
-            <div className="w-20 sm:w-24">
-              <div className="flex items-center justify-between text-[9px] font-extrabold uppercase text-sky-200/85 mb-0.5">
-                <span>Nitro</span>
-                <span className="tabular-nums">{drivingState.boostCharge}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-900 overflow-hidden border border-sky-400/25">
-                <div
-                  data-testid="car-boost-bar"
-                  className={`h-full transition-all duration-100 ${
-                    drivingState.boostActive ? 'bg-cyan-300' : 'bg-sky-400'
-                  }`}
-                  style={{ width: `${drivingState.boostCharge}%` }}
-                />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="btn-toggle-car"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleCar();
+            )}
+            <div
+              data-testid="driving-hud"
+              className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-2xl"
+              style={{
+                background: drivingState.isMoto ? 'rgba(28, 10, 20, 0.94)' : 'rgba(14, 23, 38, 0.94)',
+                border: drivingState.boostActive
+                  ? '2px solid #38bdf8'
+                  : drivingState.isMoto
+                    ? '2px solid rgba(244, 63, 94, 0.72)'
+                    : '2px solid rgba(56, 189, 248, 0.65)',
+                boxShadow: '0 10px 30px rgba(0, 0, 0, 0.65)',
               }}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer shrink-0"
             >
-              Sortir [F]
-            </button>
+              {drivingState.isMoto ? (
+                <Bike className="w-5 h-5 text-rose-400 shrink-0 hidden sm:block" />
+              ) : (
+                <Car className="w-5 h-5 text-sky-400 shrink-0 hidden sm:block" />
+              )}
+              <div className="leading-tight min-w-[82px]">
+                <span className="block text-[10px] font-bold text-sky-200 whitespace-nowrap">
+                  {drivingState.activeCarName}
+                </span>
+                <div className="flex items-baseline gap-1.5">
+                  <span data-testid="driving-speed" className="text-sm sm:text-base font-extrabold tabular-nums text-amber-300">
+                    {drivingState.speedKmh} km/h
+                  </span>
+                  {drivingState.airborne ? (
+                    <span className="text-[9px] font-extrabold uppercase text-rose-300">Air</span>
+                  ) : drivingState.isDrifting ? (
+                    <span className="text-[9px] font-extrabold uppercase text-orange-300">Drift</span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="w-16 sm:w-22">
+                <div className="flex items-center justify-between text-[9px] font-extrabold uppercase text-sky-200/85 mb-0.5">
+                  <span>Nitro</span>
+                  <span className="tabular-nums">{drivingState.boostCharge}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-900 overflow-hidden border border-sky-400/25">
+                  <div
+                    data-testid="car-boost-bar"
+                    className={`h-full transition-all duration-100 ${
+                      drivingState.boostActive ? 'bg-cyan-300' : 'bg-sky-400'
+                    }`}
+                    style={{ width: `${drivingState.boostCharge}%` }}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="btn-toggle-car"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleCar();
+                }}
+                className="px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-rose-500/90 hover:bg-rose-400 text-white cursor-pointer shrink-0"
+              >
+                Sortir [F]
+              </button>
+            </div>
           </div>
         )}
 
@@ -1330,26 +1396,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   Boost
                 </button>
               </>
-            ) : drivingState.isDriving ? (
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="btn-car-boost"
-                onPointerDown={() => onBoostToggle(true)}
-                onPointerUp={() => onBoostToggle(false)}
-                onPointerLeave={() => onBoostToggle(false)}
-                onPointerCancel={() => onBoostToggle(false)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer select-none ${
-                  drivingState.boostActive
-                    ? 'bg-cyan-300 text-slate-950 border-white'
-                    : 'bg-[#0e1726]/92 text-sky-300 border-sky-400/60 hover:border-sky-300'
-                }`}
-                title="Maintenir pour Nitro Boost [Maj / B]"
-              >
-                <Flame className="w-4 h-4" />
-                Boost Nitro [Maj]
-              </button>
-            ) : trainState.isRiding ? null : (
+            ) : drivingState.isDriving ? null : trainState.isRiding ? null : (
               <>
                 <button
                   type="button"
@@ -1390,6 +1437,184 @@ export const GameHud: React.FC<GameHudProps> = ({
               </>
             )}
           </div>
+        )}
+
+        {/* Ergonomic Driving Steering Buttons (Bottom-Left) + Pedals (Bottom-Right) for Cars & Motos */}
+        {drivingState.isDriving && !modalOpen && (
+          <>
+            <div
+              data-testid="driving-steer-controls"
+              data-ui-interactive="true"
+              className="fixed left-2.5 sm:left-5 bottom-3 sm:bottom-5 z-20 pointer-events-auto flex flex-col items-start gap-1.5 select-none touch-none"
+            >
+              {drivingState.isMoto && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-ui-interactive="true"
+                    data-testid="btn-moto-wheelie-rear"
+                    onPointerDown={() => onMotoStuntControls({ wheelie: 1, flip: -1 })}
+                    onPointerUp={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    onPointerLeave={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    onPointerCancel={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    title="Roue Arrière / Backflip [R]"
+                    className="px-2.5 py-2 rounded-xl text-[11px] font-extrabold bg-[#3b0a1c]/95 text-amber-300 border border-rose-400/65 hover:border-rose-300 cursor-pointer active:scale-95 touch-none shadow-lg"
+                  >
+                    Cabrage
+                    <span className="block text-[9px] font-bold text-rose-200/80">Backflip [R]</span>
+                  </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-ui-interactive="true"
+                    data-testid="btn-moto-wheelie-front"
+                    onPointerDown={() => onMotoStuntControls({ wheelie: -1, flip: 1 })}
+                    onPointerUp={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    onPointerLeave={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    onPointerCancel={() => onMotoStuntControls({ wheelie: 0, flip: 0 })}
+                    title="Roue Avant Stoppie / Frontflip [C]"
+                    className="px-2.5 py-2 rounded-xl text-[11px] font-extrabold bg-[#3b0a1c]/95 text-cyan-200 border border-cyan-400/60 hover:border-cyan-300 cursor-pointer active:scale-95 touch-none shadow-lg"
+                  >
+                    Stoppie
+                    <span className="block text-[9px] font-bold text-cyan-200/80">Frontflip [C]</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-ui-interactive="true"
+                  data-testid="btn-steer-left"
+                  aria-label="Tourner à gauche"
+                  onPointerDown={() => onDriveTouchControls({ steer: 1 })}
+                  onPointerUp={() => onDriveTouchControls({ steer: 0 })}
+                  onPointerLeave={() => onDriveTouchControls({ steer: 0 })}
+                  onPointerCancel={() => onDriveTouchControls({ steer: 0 })}
+                  className="w-[68px] sm:w-[76px] h-[54px] sm:h-[58px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold text-amber-100 cursor-pointer active:scale-95 touch-none"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(30, 41, 59, 0.94), rgba(15, 23, 42, 0.97))',
+                    border: '2px solid rgba(251, 191, 36, 0.65)',
+                    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.55)',
+                  }}
+                >
+                  <ArrowLeft className="w-5 h-5 text-amber-300" />
+                  <span>Gauche</span>
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-ui-interactive="true"
+                  data-testid="btn-steer-right"
+                  aria-label="Tourner à droite"
+                  onPointerDown={() => onDriveTouchControls({ steer: -1 })}
+                  onPointerUp={() => onDriveTouchControls({ steer: 0 })}
+                  onPointerLeave={() => onDriveTouchControls({ steer: 0 })}
+                  onPointerCancel={() => onDriveTouchControls({ steer: 0 })}
+                  className="w-[68px] sm:w-[76px] h-[54px] sm:h-[58px] rounded-2xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold text-amber-100 cursor-pointer active:scale-95 touch-none"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(30, 41, 59, 0.94), rgba(15, 23, 42, 0.97))',
+                    border: '2px solid rgba(251, 191, 36, 0.65)',
+                    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.55)',
+                  }}
+                >
+                  <ArrowRight className="w-5 h-5 text-amber-300" />
+                  <span>Droite</span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              data-testid="driving-pedal-controls"
+              data-ui-interactive="true"
+              className="fixed right-2.5 sm:right-5 bottom-3 sm:bottom-5 z-20 pointer-events-auto flex flex-col items-end gap-1.5 select-none touch-none"
+            >
+              <div className="flex items-center gap-1.5">
+                {drivingState.isMoto && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-ui-interactive="true"
+                    data-testid="btn-moto-jump"
+                    onPointerDown={() => onMotoStuntControls({ jump: true, spin: 1 })}
+                    onPointerUp={() => onMotoStuntControls({ spin: 0 })}
+                    onPointerLeave={() => onMotoStuntControls({ spin: 0 })}
+                    onPointerCancel={() => onMotoStuntControls({ spin: 0 })}
+                    title="Saut & 360° [Espace / T]"
+                    className="px-2.5 py-2 rounded-xl text-[11px] font-extrabold bg-amber-400 text-[#24060d] border border-amber-200 cursor-pointer active:scale-95 touch-none shadow-lg"
+                  >
+                    Saut / 360°
+                  </button>
+                )}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-ui-interactive="true"
+                  data-testid="btn-car-boost"
+                  onPointerDown={() => onBoostToggle(true)}
+                  onPointerUp={() => onBoostToggle(false)}
+                  onPointerLeave={() => onBoostToggle(false)}
+                  onPointerCancel={() => onBoostToggle(false)}
+                  className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-[11px] font-extrabold border cursor-pointer select-none active:scale-95 touch-none shadow-lg ${
+                    drivingState.boostActive
+                      ? 'bg-cyan-300 text-slate-950 border-white'
+                      : 'bg-[#0e1726]/94 text-sky-300 border-sky-400/65 hover:border-sky-300'
+                  }`}
+                  title="Maintenir pour Nitro Boost [Maj / B]"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  Nitro
+                </button>
+              </div>
+
+              <div className="flex items-end gap-2">
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-ui-interactive="true"
+                  data-testid="btn-pedal-brake"
+                  aria-label="Freiner ou reculer"
+                  onPointerDown={() => onDriveTouchControls({ throttle: -1 })}
+                  onPointerUp={() => onDriveTouchControls({ throttle: 0 })}
+                  onPointerLeave={() => onDriveTouchControls({ throttle: 0 })}
+                  onPointerCancel={() => onDriveTouchControls({ throttle: 0 })}
+                  className="w-[66px] sm:w-[74px] h-[54px] sm:h-[60px] rounded-t-xl rounded-b-lg flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold text-rose-100 cursor-pointer active:translate-y-0.5 touch-none"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(159, 18, 57, 0.94), rgba(76, 5, 25, 0.98))',
+                    border: '2px solid rgba(251, 113, 133, 0.78)',
+                    boxShadow: '0 8px 20px rgba(0, 0, 0, 0.58), inset 0 2px 0 rgba(255,255,255,0.2)',
+                  }}
+                >
+                  <ArrowDown className="w-4 h-4 text-rose-200" />
+                  <span>Frein</span>
+                </button>
+
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-ui-interactive="true"
+                  data-testid="btn-pedal-gas"
+                  aria-label="Accélérer"
+                  onPointerDown={() => onDriveTouchControls({ throttle: 1 })}
+                  onPointerUp={() => onDriveTouchControls({ throttle: 0 })}
+                  onPointerLeave={() => onDriveTouchControls({ throttle: 0 })}
+                  onPointerCancel={() => onDriveTouchControls({ throttle: 0 })}
+                  className="w-[74px] sm:w-[82px] h-[68px] sm:h-[76px] rounded-t-2xl rounded-b-lg flex flex-col items-center justify-center gap-0.5 text-xs font-extrabold text-emerald-50 cursor-pointer active:translate-y-0.5 touch-none"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(5, 150, 105, 0.95), rgba(6, 78, 59, 0.98))',
+                    border: '2px solid rgba(52, 211, 153, 0.85)',
+                    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.6), inset 0 2px 0 rgba(255,255,255,0.25)',
+                  }}
+                >
+                  <ArrowUp className="w-5 h-5 text-emerald-200" />
+                  <span>Gaz</span>
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>
